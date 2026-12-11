@@ -412,7 +412,12 @@ impl Tab {
 
    /// Whether the tab is listed: Themes only while a theme plugin is on.
    pub(crate) fn shown(self) -> bool {
-      self != Self::Themes || crate::looks::themes_shown()
+      match self {
+         // o2cord: both pages belong to Sunbird's servers, which are never asked.
+         Self::Catalog | Self::Updater => false,
+         Self::Themes => crate::looks::themes_shown(),
+         Self::General | Self::Plugins => true,
+      }
    }
 
    /// The tab, or General in place of one that is hidden.

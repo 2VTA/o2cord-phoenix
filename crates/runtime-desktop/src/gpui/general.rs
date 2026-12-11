@@ -31,12 +31,12 @@ use super::{
    register_action,
 };
 
-pub(super) const SERVER_INVITE: &str = "https://discord.gg/HuJbSbZctZ";
+pub(super) const SERVER_INVITE: &str = "https://discord.gg/f9xG4eTHb9";
 
 pub(super) fn render_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    root = heading(b, root, "Developer");
    root = b.push_div(root, developer_card(b));
-   root = heading(b, root, "Startup");
+   root = heading(b, root, "About");
    root = b.push_div(root, startup_card(b));
    root
 }
@@ -53,31 +53,6 @@ fn heading(b: &Builder, mut root: RawDiv, title: &str) -> RawDiv {
 /// controls.
 fn developer_card(b: &Builder) -> RawDiv {
    let mut dev_card = b.card(12.0, 16.0, 8.0, 0.20);
-   dev_card = b.push_div(
-      dev_card,
-      b.switch_row(
-         "sunbird-staff-unlock",
-         "Staff Unlock",
-         Some("Unlock Discord staff-only settings, experiments, and internal developer menus."),
-         phoenix_runtime::staff_enabled(),
-         Action::ToggleStaff,
-      ),
-   );
-   dev_card = b.push_div(dev_card, b.divider());
-   dev_card = b.push_div(
-      dev_card,
-      b.switch_row(
-         "sunbird-developer-mode",
-         "Developer Mode",
-         Some(
-            "Unlock unsupported options such as installing any Windows Discord build from \
-             manifests. You will not receive support while this is enabled.",
-         ),
-         crate::config::load().developer_mode,
-         Action::ToggleDeveloperMode,
-      ),
-   );
-   dev_card = b.push_div(dev_card, b.divider());
    dev_card = b.push_div(
       dev_card,
       b.action_row(
@@ -123,43 +98,17 @@ fn developer_card(b: &Builder) -> RawDiv {
    dev_card
 }
 
-/// How the launcher starts Sunbird (`launcher.conf`), and what failed to hook.
+/// What this is built on, the server, and what failed to hook.
 fn startup_card(b: &Builder) -> RawDiv {
-   let config = crate::config::load();
    let mut start_card = b.card(12.0, 16.0, 8.0, 0.20);
-   start_card = b.push_div(
-      start_card,
-      b.switch_row(
-         "sunbird-auto-start",
-         "Start o2cord on login",
-         Some("Open Discord with o2cord when you sign in to your computer."),
-         config.auto_start,
-         Action::SetStartupSetting(|config, on| config.auto_start = on),
-      ),
-   );
-   #[cfg(windows)]
-   {
-      start_card = b.push_div(start_card, b.divider());
-      start_card = b.push_div(
-         start_card,
-         b.switch_row(
-            "sunbird-start-minimized",
-            "Start minimized on login",
-            Some("Open Discord in the system tray when o2cord starts at Windows sign-in."),
-            config.start_minimized,
-            Action::SetStartupSetting(|config, on| config.start_minimized = on),
-         ),
-      );
-   }
+   start_card = b.push_div(start_card, server_row(b));
    start_card = b.push_div(start_card, b.divider());
    start_card = b.push_div(
       start_card,
-      b.switch_row(
-         "sunbird-auto-update",
-         "Auto-update o2cord on launch",
-         Some("Download the newest o2cord loader each time the launcher starts Discord."),
-         config.auto_update,
-         Action::SetStartupSetting(|config, on| config.auto_update = on),
+      b.text_block(
+         "Built on Sunbird",
+         "o2cord for Phoenix is made from Sunbird, an open source project (EUPL-1.2), without \
+          its servers, staff unlock or access bypass.",
       ),
    );
    let failed = crate::health::snapshot().feature_failures();
@@ -176,7 +125,7 @@ fn startup_card(b: &Builder) -> RawDiv {
             "Patch Health",
             &format!(
                "Some features did not hook on this Discord build and are off: {names}. The rest \
-                of Sunbird works."
+                works."
             ),
          ),
       );

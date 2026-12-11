@@ -74,7 +74,7 @@ pub(super) fn render_tab(
       .map(|plugin| card(b, plugin))
       .collect();
    let empty = if plugins.is_empty() {
-      "Open Plugin Catalog to install plugins."
+      "Press Open Folder, put a plugin in it, then restart Discord."
    } else {
       "No plugins match the current filters."
    };
