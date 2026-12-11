@@ -100,7 +100,7 @@ struct Pair {
 const RC_COUNTS: usize = 2 * WORD;
 /// An intl key that doesn't exist, so Discord shows the description itself.
 const KEY: &str = "SUNBIRD_PLUGIN_COMMAND";
-const SECTION: &str = "Sunbird";
+const SECTION: &str = "o2cord";
 /// No app has it, and the list looks nothing up by it.
 const SECTION_APP: usize = 1;
 /// Built-in ids are `-{kind}`, which this never parses as.
@@ -1926,7 +1926,7 @@ unsafe extern "C" fn browse(
       // SAFETY: `out` is the `Vec` of sections the listing just built.
       let split = std::panic::catch_unwind(|| unsafe { split(state, sections, out) });
       if matches!(split, Ok(false) | Err(_)) {
-         log::warn!("built-in commands: the Sunbird section is not listed");
+         log::warn!("built-in commands: the o2cord section is not listed");
       }
    }
    listed

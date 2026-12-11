@@ -31,7 +31,7 @@ use phoenix_ui_desktop::{
 
 use crate::managed;
 
-const TITLE: &str = "Sunbird - Patch Error";
+const TITLE: &str = "o2cord - Patch Error";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -86,7 +86,7 @@ fn run() {
          alert(
             TITLE,
             &format!(
-               "The update check failed: {err}\n\nTry again later from the Sunbird tray menu."
+               "The update check failed: {err}\n\nTry again later from the o2cord tray menu."
             ),
          );
          return;
@@ -108,7 +108,7 @@ fn run() {
       log::error!("recovery: {err}");
       alert(
          TITLE,
-         &format!("Installing Sunbird {version} failed: {err}"),
+         &format!("Installing o2cord {version} failed: {err}"),
       );
       return;
    }
@@ -122,7 +122,7 @@ fn run() {
    // An old Windows launcher ignores `--wait-pid` and would find this
    // Discord still running.
    refresh_launcher();
-   log::info!("recovery: installed Sunbird {version}, restarting");
+   log::info!("recovery: installed o2cord {version}, restarting");
    if let Err(err) = restart() {
       alert(
          TITLE,
@@ -137,7 +137,7 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 pub fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the o2cord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
@@ -206,7 +206,7 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
    let home = loader
       .parent()
       .ok_or("the loader path has no parent directory")?;
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the o2cord launcher is not installed")?;
    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
    replace_launcher(home, &launcher, expected)
 }
@@ -356,11 +356,11 @@ pub fn install_loader(version: &str, update: &Update) -> Result<(), String> {
       return Err(match managed::loader() {
          managed::Loader::Development(Some(path)) => {
             format!(
-               "{} was not installed by the Sunbird launcher, so it is left alone",
+               "{} was not installed by the o2cord launcher, so it is left alone",
                path.display()
             )
          },
-         _ => "this loader was not installed by the Sunbird launcher".to_owned(),
+         _ => "this loader was not installed by the o2cord launcher".to_owned(),
       });
    };
    let stamp = dest.with_file_name(managed::STAMP);
@@ -471,7 +471,7 @@ mod tests {
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
                    Support/Sunbird'\ndiscord='/Applications/Discord \
-                   Phoenix.app'\ncopy=\"$home/Sunbird.app\"\n      source=$discord\n";
+                   Phoenix.app'\ncopy=\"$home/o2cord.app\"\n      source=$discord\n";
       assert_eq!(
          super::script_value(macos, "discord").as_deref(),
          Some("/Applications/Discord Phoenix.app")

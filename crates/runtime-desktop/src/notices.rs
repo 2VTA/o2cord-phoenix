@@ -145,7 +145,7 @@ pub fn enable(native_animation: bool) {
    }
    std::thread::spawn(move || expire(native_animation));
    phoenix_ui_desktop::show_in_app(|title, body| {
-      show(Notice::plain("Sunbird", title, body)).is_some()
+      show(Notice::plain("o2cord", title, body)).is_some()
    });
 }
 

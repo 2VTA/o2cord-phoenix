@@ -1090,6 +1090,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "o2cord-launcher"
+version = "0.8.1"
+
+[[package]]
 name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

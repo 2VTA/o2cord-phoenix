@@ -152,7 +152,7 @@ unsafe extern "system" fn enum_discord_windows(hwnd: *mut c_void, lparam: isize)
       if len > 0 {
          #[expect(clippy::cast_sign_loss, reason = "GetClassNameW length checked > 0")]
          let name = String::from_utf16_lossy(&cls[..len as usize]);
-         if name == "SunbirdTrayWindow" {
+         if name == "o2cordTrayWindow" {
             return 1;
          }
       }

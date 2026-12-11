@@ -149,7 +149,7 @@ impl Pins {
          },
          Some(installed) => {
             let kept = phoenix_runtime::update::kept_loader().map_or_else(String::new, |kept| {
-               format!(" Sunbird runs its {} loader on it.", kept.release)
+               format!(" o2cord runs its {} loader on it.", kept.release)
             });
             format!(
                "Discord {installed} is installed. Sunbird {SUNBIRD} is tested with {list}, so \

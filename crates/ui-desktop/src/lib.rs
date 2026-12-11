@@ -139,7 +139,7 @@ impl TrayAction {
          Self::CopyUrl => {
             let url = (config.devtools_url)();
             if copy(&url).is_ok() {
-               Os::notify("Sunbird", &format!("Copied {url}"));
+               Os::notify("o2cord", &format!("Copied {url}"));
             }
          },
          Self::OpenPlugins => {
@@ -356,12 +356,12 @@ pub struct Pick {
 
 impl Pick {
    pub const PLUGIN: Self = Self {
-      title:      "Install Sunbird Plugin (.js, .wasm)",
-      label:      "Sunbird Plugins",
+      title:      "Install o2cord Plugin (.js, .wasm)",
+      label:      "o2cord Plugins",
       extensions: &["js", "wasm"],
    };
    pub const THEME: Self = Self {
-      title:      "Import Sunbird Theme (.css, .json)",
+      title:      "Import o2cord Theme (.css, .json)",
       label:      "Themes",
       extensions: &["css", "json"],
    };
@@ -511,7 +511,7 @@ pub fn progress(progress: &Progress<'_>) -> bool {
 pub fn toast(message: &str) {
    log::info!("[toast] {message}");
    if !in_app(message, None) {
-      Os::notify("Sunbird", message);
+      Os::notify("o2cord", message);
    }
 }
 
@@ -527,7 +527,7 @@ pub fn notify(title: &str, body: Option<&str>) {
       _ => {
          log::info!("[notify] {title}");
          if !in_app(title, None) {
-            Os::notify("Sunbird", title);
+            Os::notify("o2cord", title);
          }
       },
    }
@@ -555,7 +555,7 @@ mod tests {
 
    #[test]
    fn dashboard_html_is_embedded() {
-      assert!(DASHBOARD_HTML.contains("<title>Sunbird"));
+      assert!(DASHBOARD_HTML.contains("<title>o2cord"));
       assert!(DASHBOARD_HTML.contains("/eval"));
       assert!(DASHBOARD_HTML.contains("/logs"));
    }

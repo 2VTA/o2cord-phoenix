@@ -105,7 +105,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(windows)]
 fn managed_path() -> Option<PathBuf> {
    let local = std::env::var_os("LOCALAPPDATA").filter(|dir| !dir.is_empty())?;
-   Some(PathBuf::from(local).join("Sunbird").join("phoenix.dll"))
+   Some(PathBuf::from(local).join("o2cord").join("phoenix.dll"))
 }
 
 /// Where the launcher keeps the loader it installs: its `home`, which the
@@ -130,7 +130,7 @@ fn managed_path() -> Option<PathBuf> {
 #[cfg(target_os = "macos")]
 fn managed_path() -> Option<PathBuf> {
    let home = std::env::var_os("HOME").filter(|dir| !dir.is_empty())?;
-   Some(PathBuf::from(home).join("Library/Application Support/Sunbird/libphoenix.dylib"))
+   Some(PathBuf::from(home).join("Library/Application Support/o2cord/libphoenix.dylib"))
 }
 
 /// The file this loader was mapped from.
@@ -367,14 +367,14 @@ mod tests {
    #[test]
    fn compares_canonical_paths() {
       let dir = scratch("paths");
-      let home = dir.join("Sunbird");
+      let home = dir.join("o2cord");
       fs::create_dir_all(&home).unwrap();
       let loader = home.join("loader.bin");
       fs::write(&loader, b"loader").unwrap();
       let other = dir.join("loader.bin");
       fs::write(&other, b"loader").unwrap();
       assert!(same_file(&loader, &loader));
-      assert!(same_file(&home.join("../Sunbird/./loader.bin"), &loader));
+      assert!(same_file(&home.join("../o2cord/./loader.bin"), &loader));
       assert!(!same_file(&other, &loader));
       assert!(!same_file(
          &home.join("missing.bin"),
@@ -392,7 +392,7 @@ mod tests {
    #[test]
    fn tells_managed_loaders_from_development_builds() {
       let dir = scratch("classify");
-      let home = dir.join("Sunbird");
+      let home = dir.join("o2cord");
       let target = dir.join("target");
       fs::create_dir_all(&home).unwrap();
       fs::create_dir_all(&target).unwrap();
@@ -413,10 +413,10 @@ mod tests {
       );
       assert_eq!(
          classify(
-            Some(home.join("../Sunbird/loader.bin")),
+            Some(home.join("../o2cord/loader.bin")),
             Some(installed.clone())
          ),
-         Loader::Managed(home.join("../Sunbird/loader.bin"))
+         Loader::Managed(home.join("../o2cord/loader.bin"))
       );
       // A local build, even with a version file beside it.
       fs::write(target.join(STAMP), "2026.12.07.1200-abc1234\n").unwrap();

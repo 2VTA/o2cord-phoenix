@@ -130,8 +130,8 @@ impl DesktopHost for Host {
       std::env::var_os("SUNBIRD")
          .map(PathBuf::from)
          .into_iter()
-         .chain([PathBuf::from("/Applications/Sunbird.app")])
-         .chain(home.map(|home| home.join("Applications/Sunbird.app")))
+         .chain([PathBuf::from("/Applications/o2cord.app")])
+         .chain(home.map(|home| home.join("Applications/o2cord.app")))
          .find(|app| app.join("Contents/MacOS/sunbird").is_file())
    }
 
@@ -146,7 +146,7 @@ impl DesktopHost for Host {
          };
       }
       let app =
-         Self::launcher().ok_or_else(|| platform("Sunbird.app is not installed".to_owned()))?;
+         Self::launcher().ok_or_else(|| platform("o2cord.app is not installed".to_owned()))?;
       let plist = format!(
          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST \
           1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist \
@@ -526,7 +526,7 @@ fn start_status_item() {
    // life of the process.
    unsafe {
       let bar = send(class(c"NSStatusBar"), sel(c"systemStatusBar"));
-      let target = target_object(c"SunbirdTrayTarget", &[(
+      let target = target_object(c"o2cordTrayTarget", &[(
          c"sunbirdTray:",
          tray_clicked as *const c_void,
          c"v@:@",
@@ -544,19 +544,19 @@ fn start_status_item() {
          class(c"NSImage"),
          sel(c"imageWithSystemSymbolName:accessibilityDescription:"),
          ns_string("bird"),
-         ns_string("Sunbird"),
+         ns_string("o2cord"),
       );
       if image.is_null() {
-         send_id(button, sel(c"setTitle:"), ns_string("Sunbird"));
+         send_id(button, sel(c"setTitle:"), ns_string("o2cord"));
       } else {
          send_id(button, sel(c"setImage:"), image);
       }
-      send_id(button, sel(c"setToolTip:"), ns_string("Sunbird"));
+      send_id(button, sel(c"setToolTip:"), ns_string("o2cord"));
 
       let menu = send_id(
          send(class(c"NSMenu"), sel(c"alloc")),
          sel(c"initWithTitle:"),
-         ns_string("Sunbird"),
+         ns_string("o2cord"),
       );
       for (at, entry) in TrayAction::MENU.iter().enumerate() {
          let menu_item = entry.map_or_else(

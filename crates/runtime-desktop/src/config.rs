@@ -40,11 +40,12 @@ pub struct LauncherConfig {
 impl Default for LauncherConfig {
    fn default() -> Self {
       Self {
-         onboarded:          false,
-         auto_start:         true,
+         // o2cord: nothing is switched on without the user asking.
+         onboarded:          true,
+         auto_start:         false,
          start_minimized:    false,
-         auto_update:        true,
-         patch_build_expiry: true,
+         auto_update:        false,
+         patch_build_expiry: false,
          developer_mode:     false,
          channel:            Channel::Stable,
       }
@@ -196,7 +197,7 @@ pub fn save_channel(channel: Channel) -> Result<(), String> {
 pub fn save_or_report() {
    if let Err(err) = save() {
       log::warn!("launcher.conf: {err}");
-      phoenix_ui_desktop::toast(&format!("Could not save Sunbird's startup settings: {err}"));
+      phoenix_ui_desktop::toast(&format!("Could not save o2cord's startup settings: {err}"));
    }
 }
 

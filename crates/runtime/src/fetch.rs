@@ -64,12 +64,27 @@ pub fn get_with(url: &str, headers: Vec<(String, String)>) -> Result<Vec<u8>, Fe
 
 /// Sends `request` through the platform's native HTTP stack.
 pub fn send(request: &Request) -> Result<Response, FetchError> {
+   if sunbird_server(&request.url) {
+      return Err(FetchError::NotStarted {
+         url: request.url.clone(),
+      });
+   }
    let platform = crate::platform().ok_or_else(|| {
       FetchError::NotStarted {
          url: request.url.clone(),
       }
    })?;
    platform.send(request)
+}
+
+/// o2cord brings its own code and updates: nothing is ever fetched from Sunbird's servers or releases.
+fn sunbird_server(url: &str) -> bool {
+   let url = url.to_ascii_lowercase();
+   let rest = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+   let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+   let host = host.rsplit('@').next().unwrap_or_default();
+   let host = host.split(':').next().unwrap_or_default().trim_end_matches('.');
+   host == "sunbird.tools" || host.ends_with(".sunbird.tools") || rest.contains("/sunbird-tools/")
 }
 
 /// Redirects [`send_within`] follows before it gives up.
