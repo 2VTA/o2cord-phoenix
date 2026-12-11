@@ -27,7 +27,8 @@ use phoenix_sigs::locate;
 
 use crate::gpui;
 
-const MARKER: &str = "/badge-icons/phx_u_";
+// o2cord: in any picture address (badges, banners, ...), not only a badge's.
+const MARKER: &str = "phx_u_";
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -93,6 +94,11 @@ fn decode_hex_url(hex: &str) -> Option<String> {
 
 fn unwrap_badge_url(url: &str) -> Option<String> {
    let pos = url.find(MARKER)?;
+   // A whole file name, after "a_" when the picture moves.
+   let before = &url[..pos];
+   if !before.strip_suffix("a_").unwrap_or(before).ends_with('/') {
+      return None;
+   }
    let rest = &url[pos + MARKER.len()..];
    let hex = rest.split(['.', '?', '#']).next().unwrap_or(rest);
    decode_hex_url(hex)
@@ -119,7 +125,7 @@ unsafe fn media_fetch_detour(
          let url = str::from_utf8(bytes).ok()?;
          let decoded = unwrap_badge_url(url)?;
          let asked = url.rsplit_once('.').map_or("", |(_, end)| end);
-         log::info!("badge picture: {decoded} asked as .{asked}, up to {max_bytes} bytes");
+         log::info!("picture: {decoded} asked as .{asked}, up to {max_bytes} bytes");
          // The returned future borrows `&str` across `.await` points, so intern
          // it to `'static` lifetime (bounded by distinct badge URLs seen).
          Some(gpui::intern_str(&decoded))
@@ -162,6 +168,23 @@ mod tests {
       });
       let wrapped = format!("https://cdn.discordapp.com/badge-icons/phx_u_{hex}.png?size=64");
       assert_eq!(unwrap_badge_url(&wrapped).as_deref(), Some(real));
+   }
+
+   #[test]
+   fn unwraps_other_pictures() {
+      let real = "https://example.com/b.gif";
+      let hex = real.bytes().fold(String::new(), |mut hex, b| {
+         let _ = write!(hex, "{b:02x}");
+         hex
+      });
+      for name in [format!("phx_u_{hex}.png"), format!("a_phx_u_{hex}.gif?size=600")] {
+         let url = format!("https://cdn.discordapp.com/banners/1/{name}");
+         assert_eq!(unwrap_badge_url(&url).as_deref(), Some(real), "{name}");
+      }
+      assert_eq!(
+         unwrap_badge_url(&format!("https://cdn.discordapp.com/banners/1/x_phx_u_{hex}.png")),
+         None
+      );
    }
 
    #[test]
