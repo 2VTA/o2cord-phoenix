@@ -29,6 +29,8 @@ pub struct LauncherConfig {
    /// The loader rewrites `build_expiry`'s state so the build never reads
    /// as expired. On by default; an alpha install outlives its build stamp.
    pub patch_build_expiry: bool,
+   /// o2cord: Discord's usage, performance and crash reports stay here.
+   pub no_tracking:        bool,
    /// Unlocks unsupported developer tools (like installing any Discord build
    /// from manifests on Windows) and marks `/debug` reports accordingly.
    pub developer_mode:     bool,
@@ -46,6 +48,7 @@ impl Default for LauncherConfig {
          start_minimized:    false,
          auto_update:        false,
          patch_build_expiry: false,
+         no_tracking:        true,
          developer_mode:     false,
          channel:            Channel::Stable,
       }
@@ -76,6 +79,7 @@ impl LauncherConfig {
             "start_minimized" => config.start_minimized = value,
             "auto_update" => config.auto_update = value,
             "patch_build_expiry" => config.patch_build_expiry = value,
+            "no_tracking" => config.no_tracking = value,
             "developer_mode" => config.developer_mode = value,
             _ => {},
          }
@@ -86,12 +90,13 @@ impl LauncherConfig {
    #[must_use]
    pub fn render(self) -> String {
       let mut text = format!(
-         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\npatch_build_expiry={}\ndeveloper_mode={}\n",
+         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\npatch_build_expiry={}\nno_tracking={}\ndeveloper_mode={}\n",
          self.onboarded,
          self.auto_start,
          self.start_minimized,
          self.auto_update,
          self.patch_build_expiry,
+         self.no_tracking,
          self.developer_mode
       );
       text.push_str("channel=");
@@ -180,7 +185,8 @@ fn save() -> Result<(), String> {
    std::fs::write(&tmp, config.render())
       .and_then(|()| std::fs::rename(&tmp, &path))
       .map_err(|err| format!("{}: {err}", path.display()))?;
-   phoenix_ui_desktop::set_autostart(config.autostart()).map_err(|err| err.to_string())
+   // o2cord: nothing is written to the start of Windows.
+   Ok(())
 }
 
 /// Saves `channel` as the one the launcher starts from next, keeping the
@@ -213,11 +219,12 @@ mod tests {
       assert_eq!(LauncherConfig::parse(""), LauncherConfig::default());
       let defaults = LauncherConfig::default();
       assert!(
-         !defaults.onboarded
-            && defaults.auto_start
+         defaults.onboarded
+            && !defaults.auto_start
             && !defaults.start_minimized
-            && defaults.auto_update
-            && defaults.patch_build_expiry
+            && !defaults.auto_update
+            && !defaults.patch_build_expiry
+            && defaults.no_tracking
             && !defaults.developer_mode
             && defaults.channel == Channel::Stable
       );
@@ -231,6 +238,7 @@ mod tests {
          start_minimized:    true,
          auto_update:        false,
          patch_build_expiry: false,
+         no_tracking:        false,
          developer_mode:     true,
          channel:            Channel::Prerelease,
       };
