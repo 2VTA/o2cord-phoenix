@@ -98,7 +98,7 @@ fn notify_caps() -> NotifyCaps {
          .iter()
          .all(|flag| help.contains(flag))
       {
-         log::info!("notifications: notify-send has no buttons or ids, Sunbird's pages show them");
+         log::info!("notifications: notify-send has no buttons or ids, o2cord's pages show them");
          return NotifyCaps::default();
       }
       let call = |method: &str| {
@@ -134,7 +134,7 @@ fn notify_caps() -> NotifyCaps {
 /// `notify-send` with `flags`, in place of `tag`'s notification if it shows.
 fn notify_send(tag: &str, flags: Vec<String>, title: &str, body: &str) -> Command {
    let mut send = Command::new("notify-send");
-   send.args(["--app-name=Sunbird", "--print-id"]).args(flags);
+   send.args(["--app-name=o2cord", "--print-id"]).args(flags);
    if let Some(id) = replace(tag) {
       send.arg(format!("--replace-id={id}"));
    }
@@ -232,7 +232,7 @@ except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AI
 tray = AI.Indicator.new("sunbird", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
-tray.set_title("Sunbird")
+tray.set_title("o2cord")
 menu = Gtk.Menu()
 for at, label in enumerate(sys.argv[2:]):
     item = Gtk.MenuItem(label=label) if label else Gtk.SeparatorMenuItem()
@@ -324,7 +324,7 @@ impl DesktopHost for Host {
       .or_else(|| dialog("kdialog", &["--title", title, "--sorry", body]));
       if shown.is_none() {
          let _ = dialog("notify-send", &[
-            "--app-name=Sunbird",
+            "--app-name=o2cord",
             "--urgency=critical",
             "--",
             title,
@@ -366,7 +366,7 @@ impl DesktopHost for Host {
          };
       }
       let launcher = Self::launcher()
-         .ok_or_else(|| platform("the Sunbird launcher is not installed".to_owned()))?;
+         .ok_or_else(|| platform("the o2cord launcher is not installed".to_owned()))?;
       // `sunbird-linux.sh` refuses homes with spaces or quotes, so the path
       // needs no escaping inside the quotes.
       let text = format!(
@@ -434,7 +434,7 @@ impl DesktopHost for Host {
 
    fn notify(title: &str, body: &str) {
       let mut send = Command::new("notify-send");
-      send.args(["--app-name=Sunbird", "--", title, body]);
+      send.args(["--app-name=o2cord", "--", title, body]);
       if let Err(err) = spawn_reaped(&mut send) {
          log::debug!("notify: {err}");
       }
@@ -456,7 +456,7 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for Sunbird DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for o2cord DevTools");
          }
       });
    }

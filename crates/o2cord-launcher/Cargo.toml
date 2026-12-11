@@ -1,0 +1,11 @@
+[package]
+description = "Starts Discord Phoenix with o2cord. No network, no registry, no changes to Discord's files."
+name        = "o2cord-launcher"
+publish     = false
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[[bin]]
+name = "o2cord-phoenix"
+path = "src/main.rs"

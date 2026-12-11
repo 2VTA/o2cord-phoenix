@@ -3,6 +3,7 @@ members  = [
   "crates/hook",
   "crates/inject",
   "crates/loader",
+  "crates/o2cord-launcher",
   "crates/patcher",
   "crates/patcher-web",
   "crates/plugin-harness",

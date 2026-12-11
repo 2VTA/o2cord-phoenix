@@ -546,7 +546,7 @@ mod transport {
    fn create_wake_window() -> isize {
       // SAFETY: null selects the executable instance in this process.
       let instance = unsafe { GetModuleHandleW(ptr::null()) };
-      let name = "SunbirdRedraw\0".encode_utf16().collect::<Vec<_>>();
+      let name = "o2cordRedraw\0".encode_utf16().collect::<Vec<_>>();
       let class = WindowClass {
          style: 0,
          proc: window_proc,

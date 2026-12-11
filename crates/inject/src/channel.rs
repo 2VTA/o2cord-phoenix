@@ -34,6 +34,20 @@ pub fn root(build: &Path) -> Option<&Path> {
 }
 
 /// Phoenix's data folder for `build`, the parent of Sunbird's home.
+///
+/// o2cord: newer builds keep it beside the install, in `<root>-PhoenixData`
+/// (seen on 2.0.101493); older ones in `<root>\phoenix`. A data folder given
+/// in `LIBDISCORD_DATA_DIR` wins, as it does for Discord itself.
 pub fn data_dir(build: &Path) -> Option<PathBuf> {
-   root(build).map(|root| root.join("phoenix"))
+   if let Some(dir) = std::env::var_os("LIBDISCORD_DATA_DIR").filter(|dir| !dir.is_empty()) {
+      return Some(PathBuf::from(dir));
+   }
+   let root = root(build)?;
+   let old = root.join("phoenix");
+   if old.is_dir() {
+      return Some(old);
+   }
+   let mut name = root.file_name()?.to_os_string();
+   name.push("-PhoenixData");
+   Some(root.with_file_name(name))
 }

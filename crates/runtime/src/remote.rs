@@ -181,7 +181,9 @@ pub fn enabled() -> bool {
 }
 
 /// Flips the switch without starting a listener.
-pub fn set_flag(on: bool) {
+pub fn set_flag(_asked: bool) {
+   // o2cord: the shell runs code with the Discord session, so it stays off whatever asks for it.
+   let on = false;
    let mut state = shell();
    *state = match (on, &*state) {
       (true, Shell::Off | Shell::Armed) => Shell::Armed,

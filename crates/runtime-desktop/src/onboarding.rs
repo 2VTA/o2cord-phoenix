@@ -90,7 +90,7 @@ fn spec() -> PageModalSpec {
          }
       };
    PageModalSpec {
-      title:    "Welcome to Sunbird".to_owned(),
+      title:    "Welcome to o2cord".to_owned(),
       sections: vec![
          ModalSection::Text {
             title: None,
@@ -100,15 +100,15 @@ fn spec() -> PageModalSpec {
          },
          switch(
             "sunbird-onboard-auto-start",
-            "Start Sunbird on login",
-            "Open Discord with Sunbird when you sign in to your computer.",
+            "Start o2cord on login",
+            "Open Discord with o2cord when you sign in to your computer.",
             config.auto_start,
             |config, on| config.auto_start = on,
          ),
          switch(
             "sunbird-onboard-auto-update",
-            "Auto-update Sunbird on launch",
-            "Download the newest Sunbird loader each time the launcher starts Discord.",
+            "Auto-update o2cord on launch",
+            "Download the newest o2cord loader each time the launcher starts Discord.",
             config.auto_update,
             |config, on| config.auto_update = on,
          ),

@@ -118,15 +118,6 @@ fn desktop() {
    windows::name_timezone();
    #[cfg(target_os = "linux")]
    linux::name_timezone();
-   if env::var_os("SUNBIRD_GATE_ONLY").is_some() {
-      let gate_only = || phoenix_runtime_desktop::open_gate_only(&home());
-      match panic::catch_unwind(AssertUnwindSafe(gate_only)) {
-         Ok(Ok(())) => log::info!("SUNBIRD_GATE_ONLY: only the access gate is open"),
-         Ok(Err(err)) => log::error!("phoenix could not open the access gate: {err}"),
-         Err(_) => log::error!("phoenix panicked while opening the access gate"),
-      }
-      return;
-   }
    let started = std::time::Instant::now();
    match panic::catch_unwind(AssertUnwindSafe(|| {
       phoenix_runtime_desktop::prepare(&home())
@@ -270,7 +261,7 @@ fn home() -> PathBuf {
                .map_or_else(env::temp_dir, PathBuf::from)
                .join("DiscordPhoenix")
          })
-         .join("sunbird")
+         .join("o2cord")
    }
 }
 
@@ -728,10 +719,28 @@ fn logging() {
                record.level(),
                record.args()
             );
+            // o2cord: Discord has no console, so what happened is kept in a file, started over with each start.
+            if let Some(file) = FILE.get_or_init(open_log) {
+               let _ = writeln!(
+                  &mut &*file,
+                  "{} {}",
+                  record.level(),
+                  record.args()
+               );
+            }
          }
       }
 
       fn flush(&self) {}
+   }
+
+   static FILE: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
+   fn open_log() -> Option<std::fs::File> {
+      let home = home();
+      std::fs::create_dir_all(&home).ok()?;
+      let path = home.join("o2cord.log");
+      let _ = std::fs::rename(&path, home.join("o2cord-last.log"));
+      std::fs::File::create(path).ok()
    }
 
    if log::set_logger(&Tee(Stderr)).is_ok() {
