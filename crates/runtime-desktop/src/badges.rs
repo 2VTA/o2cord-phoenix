@@ -118,6 +118,8 @@ unsafe fn media_fetch_detour(
          let bytes = unsafe { slice::from_raw_parts(url_ptr, url_len) };
          let url = str::from_utf8(bytes).ok()?;
          let decoded = unwrap_badge_url(url)?;
+         let asked = url.rsplit_once('.').map_or("", |(_, end)| end);
+         log::info!("badge picture: {decoded} asked as .{asked}, up to {max_bytes} bytes");
          // The returned future borrows `&str` across `.await` points, so intern
          // it to `'static` lifetime (bounded by distinct badge URLs seen).
          Some(gpui::intern_str(&decoded))
