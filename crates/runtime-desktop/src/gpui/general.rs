@@ -34,6 +34,8 @@ use super::{
 pub(super) const SERVER_INVITE: &str = "https://discord.gg/f9xG4eTHb9";
 
 pub(super) fn render_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
+   root = heading(b, root, "Privacy");
+   root = b.push_div(root, privacy_card(b));
    root = heading(b, root, "Developer");
    root = b.push_div(root, developer_card(b));
    root = heading(b, root, "About");
@@ -96,6 +98,42 @@ fn developer_card(b: &Builder) -> RawDiv {
       ),
    );
    dev_card
+}
+
+/// Discord's reports, and how many were kept here since it started.
+fn privacy_card(b: &Builder) -> RawDiv {
+   let on = crate::config::load().no_tracking;
+   let (events, lookups) = crate::no_tracking::kept();
+   let mut card = b.card(12.0, 16.0, 8.0, 0.20);
+   card = b.push_div(
+      card,
+      b.switch_row(
+         "o2cord-no-tracking",
+         "No Tracking",
+         Some(
+            "Discord's usage events, performance counters and crash reports never leave this \
+             computer. Crash reports follow this switch after a restart.",
+         ),
+         on,
+         Action::SetStartupSetting(|config, on| {
+            config.no_tracking = on;
+            crate::no_tracking::set(on);
+         }),
+      ),
+   );
+   if on {
+      card = b.push_div(card, b.divider());
+      card = b.push_div(
+         card,
+         b.text_block(
+            &format!("{events} reports stopped"),
+            &format!(
+               "Since Discord started. {lookups} attempts to reach a report server were refused."
+            ),
+         ),
+      );
+   }
+   card
 }
 
 /// What this is built on, the server, and what failed to hook.

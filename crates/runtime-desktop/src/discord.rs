@@ -1641,6 +1641,16 @@ fn observe(
    // it opens on.
    phoenix_runtime::account::nudge();
    let path = api_path(url);
+   // Answered here, so Discord empties its queue instead of trying again.
+   if path.is_some_and(|path| crate::no_tracking::refuses(method, path)) {
+      return (
+         Observed::Now(RequestAction::Respond {
+            status: 204,
+            body:   Vec::new(),
+         }),
+         None,
+      );
+   }
    let channel = path
       .filter(|_| method.eq_ignore_ascii_case("POST"))
       .and_then(send_channel_id);

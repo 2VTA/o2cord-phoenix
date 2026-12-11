@@ -64,6 +64,7 @@ mod message;
 #[cfg(x86_desktop)]
 mod message_fade;
 mod modal;
+mod no_tracking;
 mod notices;
 mod observers;
 mod onboarding;
@@ -432,6 +433,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       require,
    };
 
+   no_tracking::early(home);
    phoenix_runtime::set_platform(&Desktop);
    let image = phoenix_runtime::target()?;
    located::load(&image, home);
