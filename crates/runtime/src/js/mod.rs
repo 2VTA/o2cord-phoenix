@@ -1084,6 +1084,15 @@ fn api<'js>(
          },
       )?,
    )?;
+   // o2cord: see `crate::pictures`.
+   let name = plugin.to_owned();
+   api.set(
+      "pictureNumber",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, url: String| {
+         let url = checked_icon(&ctx, &name, Some(url))?.unwrap_or_default();
+         Ok::<_, rquickjs::Error>(crate::pictures::number(&url).to_string())
+      })?,
+   )?;
    let owner = plugin.to_owned();
    api.set(
       "sleep",

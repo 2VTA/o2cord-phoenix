@@ -1067,6 +1067,9 @@ declare namespace Phoenix {
     onAccountSwitch(handler: (userId: string) => void): void;
     /// Reaches any host with `http`, and throws without it.
     fetch(url: string, init?: FetchInit): Promise<FetchResponse>;
+    /// A product number (`sku_id`) that Phoenix draws as the picture at `url`, for what it draws by
+    /// number alone, like a nameplate. The same `url` always gets the same number. o2cord only.
+    pictureNumber(url: string): string;
     /// Resolves after `ms` milliseconds, at most an hour. QuickJS has no `setTimeout`.
     sleep(ms: number): Promise<void>;
     /// Discord's API through the app's own HTTP client, with the app's session headers. Paths are

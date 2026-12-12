@@ -92,6 +92,13 @@ fn decode_hex_url(hex: &str) -> Option<String> {
    url.starts_with("https://").then_some(url)
 }
 
+/// The picture of `.../collectibles-shop/<number>/static`, when the number is
+/// one of ours ([`phoenix_runtime::pictures`]).
+fn unwrap_number(url: &str) -> Option<String> {
+   let (_, rest) = url.split_once("/collectibles-shop/")?;
+   phoenix_runtime::pictures::of(rest.split(['/', '.', '?']).next()?.parse().ok()?)
+}
+
 fn unwrap_badge_url(url: &str) -> Option<String> {
    let pos = url.find(MARKER)?;
    // A whole file name, after "a_" when the picture moves.
@@ -100,7 +107,7 @@ fn unwrap_badge_url(url: &str) -> Option<String> {
       return None;
    }
    let rest = &url[pos + MARKER.len()..];
-   let hex = rest.split(['.', '?', '#']).next().unwrap_or(rest);
+   let hex = rest.split(['.', '?', '#', '/']).next().unwrap_or(rest);
    decode_hex_url(hex)
 }
 
@@ -123,9 +130,9 @@ unsafe fn media_fetch_detour(
          // `libdiscord_media`.
          let bytes = unsafe { slice::from_raw_parts(url_ptr, url_len) };
          let url = str::from_utf8(bytes).ok()?;
-         let decoded = unwrap_badge_url(url)?;
-         let asked = url.rsplit_once('.').map_or("", |(_, end)| end);
-         log::info!("picture: {decoded} asked as .{asked}, up to {max_bytes} bytes");
+         let decoded = unwrap_number(url).or_else(|| unwrap_badge_url(url))?;
+         let asked = url.rsplit_once(['.', '/']).map_or("", |(_, end)| end);
+         log::info!("picture: {decoded} asked as {asked}, up to {max_bytes} bytes");
          // The returned future borrows `&str` across `.await` points, so intern
          // it to `'static` lifetime (bounded by distinct badge URLs seen).
          Some(gpui::intern_str(&decoded))
@@ -185,6 +192,26 @@ mod tests {
          unwrap_badge_url(&format!("https://cdn.discordapp.com/banners/1/x_phx_u_{hex}.png")),
          None
       );
+   }
+
+   #[test]
+   fn unwraps_a_product_number() {
+      let real = "https://example.com/plate.png?v=2";
+      let number = phoenix_runtime::pictures::number(real);
+      let shop = "https://cdn.discordapp.com/media/v1/collectibles-shop";
+      assert_eq!(unwrap_number(&format!("{shop}/{number}/static")).as_deref(), Some(real));
+      assert_eq!(unwrap_number(&format!("{shop}/1290000000000000000/static")), None);
+   }
+
+   #[test]
+   fn unwraps_a_picture_folder() {
+      let real = "https://example.com/plate.png?v=2";
+      let hex = real.bytes().fold(String::new(), |mut hex, b| {
+         let _ = write!(hex, "{b:02x}");
+         hex
+      });
+      let url = format!("https://cdn.discordapp.com/assets/collectibles/phx_u_{hex}/static.png");
+      assert_eq!(unwrap_badge_url(&url).as_deref(), Some(real));
    }
 
    #[test]

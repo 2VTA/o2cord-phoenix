@@ -58,6 +58,7 @@ pub mod located;
 pub mod markup;
 pub mod native;
 pub mod permissions;
+pub mod pictures;
 mod platform;
 mod plugin_platform;
 pub mod remote;
