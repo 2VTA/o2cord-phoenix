@@ -1,0 +1,383 @@
+//! o2cord: updates from o2cord's own releases on GitHub, and nowhere else.
+//!
+//! A release holds `update.json` (the build number, a line of notes and each
+//! file's SHA-256) and the files beside it. Only `o2cord.dll` and our own
+//! plugins can be named. Every file is downloaded and checked before the first
+//! one is written, and the loader is written last, so a failed update leaves the
+//! old build in charge. Asking sends nothing about the user: they are plain
+//! downloads.
+
+use std::{
+   fmt::Write as _,
+   fs,
+   path::{
+      Path,
+      PathBuf,
+   },
+   sync::{
+      Mutex,
+      PoisonError,
+   },
+};
+
+use sha2::{
+   Digest as _,
+   Sha256,
+};
+
+/// Raise with every public release, together with the release's `update.json`.
+pub const BUILD: u64 = 2;
+
+const RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/latest/download/";
+const MANIFEST: &str = "update.json";
+const LOADER: &str = "o2cord.dll";
+const LAUNCHER: &str = "o2cord-phoenix.exe";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+   pub build: u64,
+   pub notes: String,
+   /// Name and SHA-256 in hex.
+   pub files: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+   Idle,
+   Checking,
+   Current,
+   Available(Release),
+   Installing,
+   /// Written to disk; a restart loads it.
+   Ready(u64),
+   Failed(String),
+}
+
+static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
+
+pub fn status() -> Status {
+   STATUS.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn set(status: Status) {
+   *STATUS.lock().unwrap_or_else(PoisonError::into_inner) = status;
+   crate::settings::refresh();
+}
+
+/// Moves to `next` unless something is already running.
+fn begin(next: Status) -> Option<Status> {
+   let mut status = STATUS.lock().unwrap_or_else(PoisonError::into_inner);
+   if matches!(*status, Status::Checking | Status::Installing) {
+      return None;
+   }
+   Some(std::mem::replace(&mut *status, next))
+}
+
+/// The names a release may write: the loader and o2cord's own plugins.
+fn allowed(name: &str) -> bool {
+   name == LOADER
+      || name
+         .strip_prefix("o2cord-")
+         .and_then(|rest| rest.strip_suffix(".js"))
+         .is_some_and(|middle| {
+            !middle.is_empty()
+               && middle
+                  .bytes()
+                  .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+         })
+}
+
+fn parse(body: &[u8]) -> Result<Release, String> {
+   let bad = |what: &str| format!("the release's list is wrong: {what}");
+   let value: serde_json::Value = serde_json::from_slice(body).map_err(|_| bad("not JSON"))?;
+   let build = value["build"].as_u64().ok_or_else(|| bad("no build number"))?;
+   let mut files = Vec::new();
+   for file in value["files"].as_array().ok_or_else(|| bad("no files"))? {
+      let name = file["name"].as_str().ok_or_else(|| bad("a file has no name"))?;
+      let sum = file["sha256"].as_str().ok_or_else(|| bad("a file has no checksum"))?;
+      if !allowed(name) {
+         return Err(bad("a file that is not o2cord's"));
+      }
+      if sum.len() != 64 || !sum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+         return Err(bad("a checksum is not SHA-256"));
+      }
+      files.push((name.to_owned(), sum.to_ascii_lowercase()));
+   }
+   if !files.iter().any(|(name, _)| name == LOADER) {
+      return Err(bad("o2cord.dll is missing"));
+   }
+   Ok(Release {
+      build,
+      notes: value["notes"].as_str().unwrap_or_default().to_owned(),
+      files,
+   })
+}
+
+fn sha256(bytes: &[u8]) -> String {
+   Sha256::digest(bytes).iter().fold(String::new(), |mut hex, byte| {
+      let _ = write!(hex, "{byte:02x}");
+      hex
+   })
+}
+
+/// One file of the newest release.
+fn get(name: &str) -> Result<Vec<u8>, String> {
+   phoenix_runtime::fetch::get(&format!("{RELEASE}{name}")).map_err(|err| format!("{name}: {err}"))
+}
+
+/// How a release's file is downloaded, which the tests stand in for.
+type Get<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
+
+/// The newest release, when it is newer than `build`.
+fn newer(get: Get<'_>, build: u64) -> Result<Option<Release>, String> {
+   let release = parse(&get(MANIFEST)?)?;
+   Ok((release.build > build).then_some(release))
+}
+
+fn path_of(loader_dir: &Path, plugins: &Path, name: &str) -> PathBuf {
+   if name == LOADER {
+      loader_dir.join(name)
+   } else {
+      plugins.join(name)
+   }
+}
+
+/// Downloads what differs from the installed files and puts it in place.
+fn apply(get: Get<'_>, release: &Release, loader_dir: &Path, plugins: &Path) -> Result<(), String> {
+   let mut fresh = Vec::new();
+   for (name, sum) in &release.files {
+      let path = path_of(loader_dir, plugins, name);
+      if fs::read(&path).is_ok_and(|have| sha256(&have) == *sum) {
+         continue;
+      }
+      let bytes = get(name)?;
+      if sha256(&bytes) != *sum {
+         return Err(format!("{name} did not match its checksum, so nothing was changed"));
+      }
+      fresh.push((name.as_str(), path, bytes));
+   }
+   // The loader goes last: until it is replaced, this build still offers the update.
+   fresh.sort_by_key(|(name, ..)| *name == LOADER);
+   fs::create_dir_all(plugins).map_err(|err| format!("{}: {err}", plugins.display()))?;
+   for (name, path, bytes) in fresh {
+      let failed = |err: std::io::Error| format!("{name}: {err}");
+      let part = path.with_extension("part");
+      fs::write(&part, bytes).map_err(failed)?;
+      if name == LOADER && path.exists() {
+         // A loaded dll can't be overwritten, but it can be renamed.
+         let old = path.with_extension("old.dll");
+         let _ = fs::remove_file(&old);
+         fs::rename(&path, &old).map_err(failed)?;
+         if let Err(err) = fs::rename(&part, &path) {
+            let _ = fs::rename(&old, &path);
+            return Err(failed(err));
+         }
+      } else {
+         fs::rename(&part, &path).map_err(failed)?;
+      }
+   }
+   Ok(())
+}
+
+/// The folder of the loaded `o2cord.dll`.
+fn loader_dir() -> Result<PathBuf, String> {
+   crate::managed::loaded_path()?
+      .parent()
+      .map(Path::to_path_buf)
+      .ok_or_else(|| "o2cord's folder was not found".to_owned())
+}
+
+/// Asks in the background. `tell` shows a toast when there is something new.
+pub fn check(tell: bool) {
+   let Some(before) = begin(Status::Checking) else {
+      return;
+   };
+   // An installed update stays installed, whatever the releases say now.
+   if matches!(before, Status::Ready(_)) {
+      set(before);
+      return;
+   }
+   crate::settings::refresh();
+   std::thread::spawn(move || {
+      match newer(&get, BUILD) {
+         Ok(Some(release)) => {
+            log::info!("o2update: build {} is out (this is {BUILD})", release.build);
+            set(Status::Available(release));
+            if tell {
+               phoenix_ui_desktop::toast("o2cord has an update. Open Settings > Updates.");
+            }
+         },
+         Ok(None) => set(Status::Current),
+         Err(why) => {
+            log::info!("o2update: {why}");
+            set(Status::Failed(why));
+         },
+      }
+   });
+}
+
+pub fn install() {
+   let Status::Available(release) = status() else {
+      return;
+   };
+   if begin(Status::Installing).is_none() {
+      return;
+   }
+   crate::settings::refresh();
+   std::thread::spawn(move || {
+      let done = loader_dir().and_then(|dir| {
+         let plugins = phoenix_runtime::state().ok_or("o2cord has not started yet")?.plugins_dir();
+         apply(&get, &release, &dir, &plugins)
+      });
+      match done {
+         Ok(()) => {
+            log::info!("o2update: build {} is in place", release.build);
+            set(Status::Ready(release.build));
+         },
+         Err(why) => {
+            log::warn!("o2update: {why}");
+            set(Status::Failed(why));
+         },
+      }
+   });
+}
+
+/// Removes the loader the last update replaced.
+pub fn sweep() {
+   if let Ok(dir) = loader_dir() {
+      let _ = fs::remove_file(dir.join(LOADER).with_extension("old.dll"));
+   }
+}
+
+/// The channel of the Discord this is running in, as the launcher names it.
+fn channel() -> &'static str {
+   let folder = std::env::current_exe().ok().and_then(|exe| {
+      exe.parent()?
+         .parent()?
+         .file_name()
+         .map(|name| name.to_string_lossy().to_ascii_lowercase())
+   });
+   match folder.as_deref() {
+      Some("discordptb") => "ptb",
+      Some("discordcanary") => "canary",
+      _ => "stable",
+   }
+}
+
+/// Starts o2cord's launcher, which waits for this Discord to exit, then exits.
+/// Returns only when it could not.
+pub fn restart() -> Result<(), String> {
+   let launcher = loader_dir()?.join(LAUNCHER);
+   std::process::Command::new(&launcher)
+      .args(["--channel", channel(), "--wait-pid", &std::process::id().to_string()])
+      .spawn()
+      .map_err(|err| format!("{}: {err}", launcher.display()))?;
+   // Asked for, so it must not count towards safe mode.
+   crate::safe_mode::settle();
+   std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      allowed,
+      apply,
+      fs,
+      newer,
+      parse,
+      sha256,
+   };
+
+   /// Stands in for the release: `files` by name.
+   fn serve(files: Vec<(&'static str, Vec<u8>)>) -> impl Fn(&str) -> Result<Vec<u8>, String> {
+      move |asked| {
+         files
+            .iter()
+            .find(|(name, _)| *name == asked)
+            .map(|(_, body)| body.clone())
+            .ok_or_else(|| format!("{asked}: 404"))
+      }
+   }
+
+   fn list(build: u64, files: &[(&str, &[u8])]) -> Vec<u8> {
+      let files: Vec<_> = files
+         .iter()
+         .map(|(name, bytes)| serde_json::json!({ "name": name, "sha256": sha256(bytes) }))
+         .collect();
+      serde_json::to_vec(&serde_json::json!({ "build": build, "notes": "n", "files": files })).unwrap()
+   }
+
+   fn folder(name: &str) -> std::path::PathBuf {
+      let dir = std::env::temp_dir().join(format!("o2update-{name}-{}", std::process::id()));
+      let _ = fs::remove_dir_all(&dir);
+      fs::create_dir_all(dir.join("plugins")).unwrap();
+      fs::write(dir.join("o2cord.dll"), b"old loader").unwrap();
+      fs::write(dir.join("plugins/o2cord-badges.js"), b"old badges").unwrap();
+      dir
+   }
+
+   #[test]
+   fn only_o2cords_own_names_can_be_written() {
+      assert!(allowed("o2cord.dll"));
+      assert!(allowed("o2cord-message-logger.js"));
+      for name in [
+         "evil.dll",
+         "o2cord-.js",
+         "o2cord-..\\x.js",
+         "o2cord-a/b.js",
+         "../o2cord.dll",
+         "o2cord-x.js.exe",
+         "o2cord-phoenix.exe",
+      ] {
+         assert!(!allowed(name), "{name}");
+      }
+   }
+
+   #[test]
+   fn a_list_without_the_loader_or_with_a_stranger_is_refused() {
+      assert!(parse(&list(3, &[("o2cord-badges.js", b"a")])).is_err());
+      assert!(parse(&list(3, &[("o2cord.dll", b"a"), ("x.js", b"b")])).is_err());
+      assert!(parse(b"<html>").is_err());
+      assert_eq!(parse(&list(3, &[("o2cord.dll", b"a")])).unwrap().build, 3);
+   }
+
+   #[test]
+   fn a_newer_release_replaces_the_files_and_keeps_the_old_loader() {
+      let dir = folder("good");
+      let files: [(&str, &[u8]); 3] = [
+         ("o2cord.dll", b"new loader"),
+         ("o2cord-badges.js", b"new badges"),
+         ("o2cord-themes.js", b"added"),
+      ];
+      let get = serve(vec![
+         ("update.json", list(3, &files)),
+         ("o2cord.dll", b"new loader".to_vec()),
+         ("o2cord-badges.js", b"new badges".to_vec()),
+         ("o2cord-themes.js", b"added".to_vec()),
+      ]);
+      assert!(newer(&get, 3).unwrap().is_none());
+      let release = newer(&get, 2).unwrap().unwrap();
+      apply(&get, &release, &dir, &dir.join("plugins")).unwrap();
+      assert_eq!(fs::read(dir.join("o2cord.dll")).unwrap(), b"new loader");
+      assert_eq!(fs::read(dir.join("o2cord.old.dll")).unwrap(), b"old loader");
+      assert_eq!(fs::read(dir.join("plugins/o2cord-badges.js")).unwrap(), b"new badges");
+      assert_eq!(fs::read(dir.join("plugins/o2cord-themes.js")).unwrap(), b"added");
+      let _ = fs::remove_dir_all(dir);
+   }
+
+   #[test]
+   fn a_file_that_does_not_match_changes_nothing() {
+      let dir = folder("bad");
+      let files: [(&str, &[u8]); 2] = [("o2cord.dll", b"new loader"), ("o2cord-badges.js", b"new badges")];
+      let get = serve(vec![
+         ("update.json", list(3, &files)),
+         ("o2cord.dll", b"tampered".to_vec()),
+         ("o2cord-badges.js", b"new badges".to_vec()),
+      ]);
+      let release = newer(&get, 2).unwrap().unwrap();
+      assert!(apply(&get, &release, &dir, &dir.join("plugins")).is_err());
+      assert_eq!(fs::read(dir.join("o2cord.dll")).unwrap(), b"old loader");
+      assert_eq!(fs::read(dir.join("plugins/o2cord-badges.js")).unwrap(), b"old badges");
+      let _ = fs::remove_dir_all(dir);
+   }
+}
