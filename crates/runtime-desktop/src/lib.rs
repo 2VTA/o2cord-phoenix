@@ -112,6 +112,7 @@ mod channel;
 #[path = "../../inject/src/version_info.rs"]
 mod version_info;
 mod views;
+mod voice_tile;
 #[cfg(any(x86_desktop, arm64_desktop))]
 mod voice_join;
 #[cfg(all(target_os = "linux", x86_desktop))] mod wheel;
@@ -514,6 +515,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       feature("nameplate_opacity", || nameplate_opacity::install(&image, &ix));
       feature("profile_background", || profile_background::install(&image, &ix));
       feature("server_look", || server_look::install(&image, &ix));
+      feature("voice_tile", || voice_tile::install(&image, &ix));
       feature("title_buttons", || title_buttons::install(&image, &ix));
    }
    feature("spotify", || spotify::install(&ix));
