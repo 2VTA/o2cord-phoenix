@@ -2515,6 +2515,14 @@ pub fn stretched_any(source: &str, width: u64, height: u64) -> Option<RawAnyElem
    image_sized(source, width, height, gpui_px(0.0), OBJECT_FIT_FILL, None)
 }
 
+/// o2cord: the picture at `source` in a box of `width` by `height` pixels,
+/// keeping its shape, named so a GIF moves.
+pub fn picture_any(source: &str, width: f32, height: f32, moving: bool) -> Option<RawAnyElement> {
+   let name = moving.then(|| intern_str("o2cord-boot-picture"));
+   let (width, height) = (gpui_px(width), gpui_px(height));
+   image_sized(source, width, height, gpui_px(0.0), OBJECT_FIT_CONTAIN, name)
+}
+
 /// A box as large as the one it goes in, for layers and what goes over them.
 pub fn whole() -> Option<RawDiv> {
    let mut whole = raw_div()?;

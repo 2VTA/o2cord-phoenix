@@ -31,6 +31,7 @@ use phoenix_runtime::{
    SelectEntry,
    Space,
    TextStyle,
+   ButtonStyle,
    fetch::{
       self,
       Request,
@@ -367,6 +368,12 @@ fn done(tree: u64) {
 /// Picks what `event` on the dialog drawn as `tree` says, then draws it
 /// again and saves it soon. `reset` puts every setting back to its default.
 fn change(tree: u64, event: Option<PageEvent>) {
+   // o2cord: the loading screen's own buttons and words.
+   if let Some(event) = &event
+      && boot_art(tree, event)
+   {
+      return;
+   }
    let reset = event.is_none();
    let mut slot = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
    let Some(settings) = slot.as_mut().filter(|settings| settings.tree == tree) else {
@@ -569,6 +576,9 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
          .children
          .push(setting(index * KEYS, param, &param.value(&settings.picked)));
    }
+   if settings.file == "o2cord-retro.theme.css" {
+      root.children.push(boot_controls());
+   }
    let tree = settings.tree;
    let on_event: Arc<dyn Fn(PageEvent) + Send + Sync> =
       Arc::new(move |event| change(tree, Some(event)));
@@ -600,6 +610,108 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
          ]),
       ],
    }
+}
+
+/// o2cord: node keys of the loading screen's controls, above every parameter's.
+const CHOOSE_ART: u32 = 1000;
+const DEFAULT_ART: u32 = 1001;
+const ART_WORDS: u32 = 1002;
+
+fn button(key: u32, label: &str) -> PageNode {
+   node(key, PageKind::Button {
+      label:    label.to_owned(),
+      icon:     None,
+      style:    ButtonStyle::Secondary,
+      active:   false,
+      disabled: false,
+   })
+}
+
+/// o2cord: what goes in the middle of the loading screen: a picture, or words.
+fn boot_controls() -> PageNode {
+   let mut row = node(1010, PageKind::Row {
+      gap:   Space::Sm,
+      align: Align::Center,
+      wrap:  true,
+   });
+   row.children = vec![
+      button(CHOOSE_ART, "Choose a picture or text file"),
+      button(DEFAULT_ART, "Use o2cord's picture"),
+   ];
+   let mut column = node(1011, PageKind::Column {
+      gap:   Space::Xs,
+      align: Align::Stretch,
+   });
+   column.children = vec![
+      node(1012, PageKind::Text {
+         text:  format!("Loading screen: showing {}", crate::o2crt::art_shown()),
+         style: TextStyle::Label,
+         color: None,
+      }),
+      row,
+      node(1013, PageKind::Text {
+         text:  "Or write your own words for it:".to_owned(),
+         style: TextStyle::Muted,
+         color: None,
+      }),
+   ];
+   if crate::modal::has_entities() {
+      column.children.push(node(ART_WORDS, PageKind::Input {
+         text:        crate::o2crt::words(),
+         placeholder: "Your words".to_owned(),
+         search:      false,
+         multiline:   true,
+      }));
+   }
+   column
+}
+
+/// Draws the dialog drawn as `tree` again, with its boxes filled anew.
+fn redraw(tree: u64) {
+   let slot = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
+   if let Some(settings) = slot.as_ref().filter(|settings| settings.tree == tree) {
+      let (shown, page) = (settings.shown, dialog(settings));
+      drop(slot);
+      crate::modal::refill_page_fields();
+      crate::modal::replace_page(shown, page);
+   }
+}
+
+/// Whether `event` was one of the loading screen's, which it then does.
+fn boot_art(tree: u64, event: &PageEvent) -> bool {
+   match event {
+      PageEvent::Typed(ART_WORDS, words) => {
+         if let Err(err) = crate::o2crt::set_words(words) {
+            report(Err(format!("Loading screen: {err}")));
+         }
+      },
+      PageEvent::Pressed(DEFAULT_ART) => {
+         crate::o2crt::forget_art();
+         redraw(tree);
+      },
+      PageEvent::Pressed(CHOOSE_ART) => {
+         std::thread::spawn(move || {
+            #[cfg(windows)]
+            let picked = crate::server_look::ask_for(
+               "Loading screen",
+               "Pictures and text\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.txt\0\0",
+            );
+            #[cfg(not(windows))]
+            let picked: Option<std::path::PathBuf> = None;
+            let Some(picked) = picked else {
+               return;
+            };
+            report(
+               crate::o2crt::take_art(&picked)
+                  .map(|()| "The loading screen has it from the next start".to_owned())
+                  .map_err(|err| format!("Loading screen: {err}")),
+            );
+            redraw(tree);
+         });
+      },
+      _ => return false,
+   }
+   true
 }
 
 /// `param`'s label and control, its nodes keyed from `key`.

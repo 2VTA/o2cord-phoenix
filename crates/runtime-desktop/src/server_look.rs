@@ -260,6 +260,12 @@ pub fn choose(server: Option<u64>) {
 
 #[cfg(windows)]
 pub fn ask(title: &str) -> Option<PathBuf> {
+   ask_for(title, "Pictures\0*.jpg;*.jpeg;*.png;*.gif;*.webp\0\0")
+}
+
+/// [`ask`] for the kinds in `filter`, as Windows lists them.
+#[cfg(windows)]
+pub fn ask_for(title: &str, filter: &str) -> Option<PathBuf> {
    use std::os::windows::ffi::OsStringExt as _;
 
    use windows::{
@@ -279,7 +285,7 @@ pub fn ask(title: &str) -> Option<PathBuf> {
       },
    };
 
-   let kinds = "Pictures\0*.jpg;*.jpeg;*.png;*.gif;*.webp\0\0"
+   let kinds = filter
       .encode_utf16()
       .collect::<Vec<_>>();
    let title = title.encode_utf16().chain([0]).collect::<Vec<_>>();
