@@ -1,9 +1,8 @@
 //! o2cord: the background of somebody's tile in a call, to put a picture on it.
 //!
-//! `voice/tile_color.rs` picks the colour from whose tile it is. Two small
-//! functions paint such a colour on a box, both through one helper: the one
-//! that also picks the colour itself, and the one the call view hands a colour
-//! to, which is the one wanted.
+//! `voice/tile_color.rs` picks the colour from whose it is. A tile is then
+//! painted by one of two copies of one helper (they differ in the kind of box),
+//! each called by two small functions that are handed the colour.
 
 use crate::{
    Found,
@@ -20,8 +19,10 @@ const SMALL: usize = 0x180;
 pub struct VoiceTile {
    /// `tile_color(out, user, _, _, _, app) -> out`.
    pub color: usize,
-   /// `paint(out, div, &(radius, color)) -> out`, both boxes `Div`s.
+   /// `paint(out, &color, div, &corners) -> out`, both boxes `Div`s.
    pub paint: usize,
+   /// The same for the other kind of box, which the call view's tiles are.
+   pub paint_other: usize,
 }
 
 pub fn voice_tile(ix: &Index<'_>) -> Found<VoiceTile> {
@@ -29,30 +30,54 @@ pub fn voice_tile(ix: &Index<'_>) -> Found<VoiceTile> {
       return Err("arm64 not supported yet".to_owned());
    }
    let color = ix.source("voice/tile_color.rs").one("tile colour")?;
-   let mut paints = Vec::new();
+   // Whether two small functions, `wrapper` one of them, are all that call it.
+   let painting = |callee: usize, wrapper: usize| {
+      let helper = ix.function(callee)?;
+      let users = helper.callers();
+      let users = users.iter().collect::<Vec<_>>();
+      (users.len() == 2
+         && users.iter().all(|user| user.size() <= SMALL)
+         && users.iter().any(|user| user.start == wrapper))
+      .then_some(helper)
+   };
    let callers = color.callers();
+   let mut paints = Vec::new();
    for wrapper in callers.iter().filter(|func| func.size() <= SMALL) {
       for callee in wrapper.calls() {
-         let Some(helper) = ix.function(callee) else {
-            continue;
-         };
-         let helpers = helper.callers();
-         let users = helpers.iter().collect::<Vec<_>>();
-         if users.len() != 2 || !users.iter().any(|user| user.start == wrapper.start) {
-            continue;
+         if painting(callee, wrapper.start).is_some() {
+            paints.push(callee);
          }
-         paints.extend(
-            users
-               .iter()
-               .filter(|user| user.start != wrapper.start && user.size() <= SMALL)
-               .map(|user| user.start),
-         );
       }
    }
    paints.sort_unstable();
    paints.dedup();
+   let paint = crate::only(paints, "tile painting")?;
+   let size = ix.function(paint).map(|helper| helper.size());
+   // The other copy is as long, and reached from the big views through one of
+   // its own two small functions.
+   let mut others = Vec::new();
+   for view in callers.iter().filter(|func| func.size() > SMALL) {
+      for wrapper in view.calls() {
+         let Some(wrapper) = ix.function(wrapper) else {
+            continue;
+         };
+         if wrapper.size() > SMALL {
+            continue;
+         }
+         for callee in wrapper.calls() {
+            if callee != paint
+               && painting(callee, wrapper.start).map(|helper| helper.size()) == size
+            {
+               others.push(callee);
+            }
+         }
+      }
+   }
+   others.sort_unstable();
+   others.dedup();
    Ok(VoiceTile {
       color: color.start,
-      paint: crate::only(paints, "tile painting")?,
+      paint,
+      paint_other: crate::only(others, "other tile painting")?,
    })
 }
