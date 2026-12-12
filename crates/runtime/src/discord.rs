@@ -35,6 +35,10 @@ use std::{
    },
 };
 
+use base64::{
+   Engine as _,
+   engine::general_purpose::STANDARD_NO_PAD,
+};
 use crate::{
    fetch::Response,
    permissions::{
@@ -663,6 +667,15 @@ pub fn run_response_hooks(in_flight: InFlight, status: i32, body: Vec<u8>) -> (i
          );
          (status, original)
       })
+}
+
+/// o2cord: whether `credential` signs `user` in: it starts with the id of its
+/// account. Nothing of it is read out, only compared.
+#[must_use]
+pub fn signs_in(credential: &str, user: &str) -> bool {
+   credential
+      .split_once('.')
+      .is_some_and(|(whose, _)| whose.trim_end_matches('=') == STANDARD_NO_PAD.encode(user))
 }
 
 /// The URL and headers of a plugin's request to `path` as `account`.

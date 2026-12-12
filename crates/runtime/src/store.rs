@@ -134,18 +134,29 @@ pub fn database(files: &Path) -> Result<PathBuf, StoreError> {
 }
 
 /// Desktop's `desktop.main_account`, the account switched to last.
+///
+/// o2cord: it is only there after a first switch. Before one, the account in
+/// front is the one whose heartbeat Desktop records.
 #[must_use]
 pub fn main_account(files: &Path) -> Option<String> {
    #[derive(serde::Deserialize)]
    struct Prefs {
       #[serde(rename = "desktop.main_account")]
       main_account: Option<String>,
+      #[serde(rename = "LAST_CLIENT_HEARTBEAT_SESSION")]
+      heartbeat:    Option<String>,
+   }
+   #[derive(serde::Deserialize)]
+   struct Heartbeat {
+      #[serde(rename = "userId")]
+      user: String,
    }
    let prefs: Prefs =
       serde_json::from_slice(&fs::read(files.join("device_prefs.json")).ok()?).ok()?;
    // An id, never a path.
    prefs
       .main_account
+      .or_else(|| Some(serde_json::from_str::<Heartbeat>(&prefs.heartbeat?).ok()?.user))
       .filter(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
@@ -347,6 +358,12 @@ mod tests {
          prefs(unusable);
          assert_eq!(database(&files).unwrap(), newest);
       }
+      fs::write(
+         files.join("device_prefs.json"),
+         r#"{"LAST_CLIENT_HEARTBEAT_SESSION":"{\"userId\":\"1\",\"version\":1}"}"#,
+      )
+      .unwrap();
+      assert_eq!(database(&files).unwrap(), front);
       fs::remove_dir_all(&files).unwrap();
    }
 }
