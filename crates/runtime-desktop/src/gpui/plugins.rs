@@ -94,6 +94,10 @@ pub(super) fn open_folder() {
 /// filter.
 fn toolbar_actions(b: &Builder) -> RawDiv {
    let mut actions = b.h_row(6.0, false);
+   // o2cord: installing files and the bulk switches are the developer's.
+   if !crate::o2dev::is_dev() {
+      return actions;
+   }
    actions = b.push_button(
       actions,
       "sunbird-toolbar-install-url",

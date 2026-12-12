@@ -15,7 +15,10 @@ use crate::{
       resolve_all_vars,
    },
    manifest::ThemeManifest,
-   params::Picked,
+   params::{
+      ParamKind,
+      Picked,
+   },
 };
 
 /// Platform-agnostic theme specification before resolving against Discord's
@@ -131,6 +134,10 @@ impl ThemeSpec {
             .into_iter()
             .flat_map(BTreeMap::values)
             .any(|value| value.contains("--param-"))
+         || self.meta.params.iter().any(|param| {
+            matches!(param.kind, ParamKind::Select { .. })
+               && self.root.keys().any(|key| key.starts_with(&format!("--{}-", param.name)))
+         })
    }
 
    /// Parses a `.theme.json` manifest.
@@ -196,6 +203,22 @@ impl ThemeSpec {
       raw.extend(scoped.iter().map(|(k, v)| (k.clone(), v.clone())));
       for param in &self.meta.params {
          raw.insert(param.var(), param.css(&self.picked));
+      }
+      // o2cord: `--<param>-<option>--<name>` is `--<name>` while that option is
+      // picked, so one theme can hold several colour sets.
+      for param in &self.meta.params {
+         if !matches!(param.kind, ParamKind::Select { .. }) {
+            continue;
+         }
+         let prefix = format!("--{}-{}--", param.name, param.css(&self.picked));
+         let chosen: Vec<_> = raw
+            .iter()
+            .filter_map(|(key, value)| {
+               let head = key.get(..prefix.len())?;
+               head.eq_ignore_ascii_case(&prefix).then(|| (format!("--{}", &key[prefix.len()..]), value.clone()))
+            })
+            .collect();
+         raw.extend(chosen);
       }
 
       let resolved_vars = resolve_all_vars(&raw);
@@ -276,6 +299,31 @@ mod tests {
          manifest.resolve(ThemeMode::Dark).tokens["text-default"],
          Color::rgb(0, 0, 0xFF)
       );
+   }
+
+   #[test]
+   fn a_select_picks_its_set_of_colours() {
+      let spec = ThemeSpec::parse_css(
+         "/* @param profile select Deep_Blue|Red_II|Custom Profile\n @param ink color #00ff00 Ink */ \
+          :root { --profile-Deep_Blue--text-default: #0000ff; --profile-Red_II--text-default: \
+          #ff0000; --profile-Custom--text-default: var(--param-ink); }",
+      );
+      assert!(spec.reads_params());
+      let text = |spec: &ThemeSpec| spec.resolve(ThemeMode::Dark).tokens["text-default"];
+      assert_eq!(text(&spec), Color::rgb(0, 0, 0xFF));
+      let pick = |option: &str| {
+         spec.clone().with_picked(Picked::from([(
+            "profile".to_owned(),
+            serde_json::json!(option),
+         )]))
+      };
+      assert_eq!(text(&pick("Red_II")), Color::rgb(0xFF, 0, 0));
+      assert_eq!(text(&pick("Custom")), Color::rgb(0, 0xFF, 0));
+      // A set with no `--param-` value still changes with what is picked.
+      let plain = ThemeSpec::parse_css(
+         "/* @param grade select a|b Grade */ :root { --grade-a--text-default: #111111; }",
+      );
+      assert!(plain.reads_params());
    }
 
    #[test]

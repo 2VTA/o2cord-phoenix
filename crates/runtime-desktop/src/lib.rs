@@ -65,6 +65,7 @@ mod message;
 mod message_fade;
 mod modal;
 mod no_tracking;
+mod o2dev;
 mod o2themes;
 mod o2update;
 mod notices;
@@ -600,6 +601,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
    safe_mode::begin(&home);
    open_server::install();
+   // Before the saved theme is read, which this may move to a new file.
+   o2themes::write(&home);
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
    phoenix_runtime::update::adopt_staged(&home, &home.join("plugins"));
@@ -1213,7 +1216,6 @@ impl Platform for Desktop {
    fn started(&self, _first_run: bool, _plugins: &[String]) {
       // The start thread usually gets here before Discord's first frame, so a
       // hidden saved theme doesn't flash.
-      o2themes::write();
       looks::follow_theme_plugins();
       o2update::sweep();
       o2update::check(true);
