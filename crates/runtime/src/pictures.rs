@@ -161,6 +161,35 @@ pub fn background(primary: u32, secondary: u32) -> Option<Background> {
    BACKGROUNDS.read().ok()?.get(&colors).cloned()
 }
 
+/// What plays while a profile is open: where the file is, where in it to start
+/// and for how long, both in seconds, and how loud, up to 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Song {
+   pub url:    String,
+   pub start:  f64,
+   pub length: f64,
+   pub volume: f64,
+}
+
+static SONGS: LazyLock<RwLock<HashMap<[u32; 2], Song>>> = LazyLock::new(RwLock::default);
+
+/// Gives the profile drawn in exactly these two colors a song, or takes it.
+pub fn set_song(colors: [u32; 2], song: Option<Song>) {
+   if let Ok(mut songs) = SONGS.write() {
+      let colors = colors.map(|color| color & 0xFF_FFFF);
+      match song {
+         Some(song) => songs.insert(colors, song),
+         None => songs.remove(&colors),
+      };
+   }
+}
+
+#[must_use]
+pub fn song(primary: u32, secondary: u32) -> Option<Song> {
+   let colors = [primary, secondary].map(|color| color & 0xFF_FFFF);
+   SONGS.read().ok()?.get(&colors).cloned()
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;

@@ -65,18 +65,31 @@ unsafe extern "C" fn detour(
 ) -> *mut RawAnyElement {
    // SAFETY: the component, owned by this call.
    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe { draw(surface, cx) }));
+   // SAFETY: the component, and the window and app of this render.
+   #[cfg(windows)]
+   let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
+      if let Some([primary, secondary]) = colors(surface) {
+         crate::profile_song::drawn([primary, secondary], window, cx);
+      }
+   }));
    let original = ORIGINAL.get().expect("set before the hook runs");
    // SAFETY: the original's own arguments.
    unsafe { original(out, surface, window, cx) }
 }
 
+/// The two colors of the surface at `surface`, when it has them.
+unsafe fn colors(surface: *const u8) -> Option<[u32; 2]> {
+   // SAFETY: a live component; the field is the one its render reads.
+   let [set, primary, secondary] = unsafe { surface.add(COLORS).cast::<[u32; 3]>().read_unaligned() };
+   (set == 1).then_some([primary, secondary])
+}
+
 /// Puts the picture first in the content of the surface at `surface`.
 unsafe fn draw(surface: *mut u8, cx: usize) {
-   // SAFETY: a live component; the fields are the ones its render reads.
-   let [set, primary, secondary] = unsafe { surface.add(COLORS).cast::<[u32; 3]>().read_unaligned() };
-   if set != 1 {
+   // SAFETY: a live component.
+   let Some([primary, secondary]) = (unsafe { colors(surface) }) else {
       return;
-   }
+   };
    let Some(found) = phoenix_runtime::pictures::background(primary, secondary) else {
       return;
    };

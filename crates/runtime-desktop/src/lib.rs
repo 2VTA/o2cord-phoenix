@@ -72,6 +72,8 @@ mod os;
 mod pending_delete;
 mod nameplate_opacity;
 mod profile_background;
+#[cfg(windows)]
+mod profile_song;
 mod reactions;
 mod ready;
 mod recovery;

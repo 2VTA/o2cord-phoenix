@@ -1078,6 +1078,12 @@ declare namespace Phoenix {
     profileBackground(
       primary: number, secondary: number, url: string, zoom: number, x: number, y: number
     ): void;
+    /// Plays the sound file at `url` while the profile whose `theme_colors` are exactly `primary`
+    /// and `secondary` is open: `length` seconds (30 at most) from `start`, `volume` 0 to 1. An
+    /// empty `url` takes it back. Windows only. o2cord only.
+    profileSong(
+      primary: number, secondary: number, url: string, start: number, length: number, volume: number
+    ): void;
     /// Resolves after `ms` milliseconds, at most an hour. QuickJS has no `setTimeout`.
     sleep(ms: number): Promise<void>;
     /// Discord's API through the app's own HTTP client, with the app's session headers. Paths are
