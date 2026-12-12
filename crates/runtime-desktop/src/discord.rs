@@ -1693,12 +1693,14 @@ fn front_session(
    let front = phoenix_runtime::state()
       .and_then(|state| phoenix_runtime::store::main_account(&state.files_dir()))
       .map_or_else(client_commands::front, Front::User);
-   let front = match front {
-      Front::User(_) if !client_commands::clients_kept() => {
-         Front::Unknown("neither Client::new nor the chat bar's client is hooked")
-      },
-      front => front,
-   };
+   // o2cord: without Discord's clients to ask, the session is known by the
+   // account it signs in. One that is not there is never replaced by another.
+   if let Front::User(user) = &front
+      && !client_commands::clients_kept()
+   {
+      let holds = |credential: &str| phoenix_runtime::discord::signs_in(credential, user);
+      return session_request(Account::Holding(&holds), path, headers);
+   }
    // What the account's own clients sign in with, compared with each session
    // Discord's requests carried and dropped when this returns.
    let held = match &front {
