@@ -70,6 +70,7 @@ mod observers;
 mod onboarding;
 mod os;
 mod pending_delete;
+mod profile_background;
 mod reactions;
 mod ready;
 mod recovery;
@@ -503,6 +504,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("user_panel", || user_panel::install(&image, &ix));
    if X86_CODE {
       views::install(&ix);
+      feature("profile_background", || profile_background::install(&image, &ix));
    }
    feature("spotify", || spotify::install(&ix));
    feature("sidebar", || sidebar::install(&image, &ix));

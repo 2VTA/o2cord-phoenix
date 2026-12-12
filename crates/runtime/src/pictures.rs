@@ -40,6 +40,111 @@ pub fn of(number: u64) -> Option<String> {
       .flatten()
 }
 
+/// A profile's picture, and how it sits: the zoom, then the point of it kept in
+/// sight, in percent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Background {
+   pub url:  String,
+   pub zoom: f32,
+   pub at:   [f32; 2],
+}
+
+static BACKGROUNDS: LazyLock<RwLock<HashMap<[u32; 2], Background>>> =
+   LazyLock::new(RwLock::default);
+
+/// Gives the profile drawn in exactly these two colors a picture.
+pub fn set_background(colors: [u32; 2], background: Background) {
+   if let Ok(mut backgrounds) = BACKGROUNDS.write() {
+      backgrounds.insert(colors.map(|color| color & 0xFF_FFFF), background);
+   }
+}
+
+/// Width over height of the pictures read so far, 0 while one is being read.
+static SHAPES: LazyLock<RwLock<HashMap<String, f32>>> = LazyLock::new(RwLock::default);
+
+/// Enough of a file to hold its size, also after a JPEG's own preview.
+const HEAD: usize = 64 * 1024;
+
+/// Width over height of the picture at `url`, once known. The first call reads
+/// the start of the file in the background.
+#[must_use]
+pub fn shape(url: &str) -> Option<f32> {
+   if let Some(&shape) = SHAPES.read().ok()?.get(url) {
+      return (shape > 0.0).then_some(shape);
+   }
+   SHAPES.write().ok()?.insert(url.to_owned(), 0.0);
+   let url = url.to_owned();
+   std::thread::spawn(move || {
+      let answer = crate::fetch::send(&crate::fetch::Request {
+         url: url.clone(),
+         method: "GET".to_owned(),
+         headers: vec![("Range".to_owned(), format!("bytes=0-{}", HEAD - 1))],
+         body: None,
+         follow_redirects: true,
+      });
+      let size = answer.ok().and_then(|answer| size_in(&answer.body));
+      let Ok(mut shapes) = SHAPES.write() else {
+         return;
+      };
+      match size {
+         #[expect(clippy::cast_precision_loss, reason = "sizes of pictures are small")]
+         Some([width, height]) => shapes.insert(url, width as f32 / height as f32),
+         // Asked again the next time its profile is drawn anew.
+         None => shapes.remove(&url),
+      };
+   });
+   None
+}
+
+/// The width and height a PNG, GIF, WebP or JPEG file starts with.
+fn size_in(file: &[u8]) -> Option<[u32; 2]> {
+   let big = |at: usize| Some(u32::from(u16::from_be_bytes(file.get(at..at + 2)?.try_into().ok()?)));
+   let little = |at: usize| Some(u32::from(u16::from_le_bytes(file.get(at..at + 2)?.try_into().ok()?)));
+   let size = if file.starts_with(b"\x89PNG") {
+      let word = |at: usize| Some(u32::from_be_bytes(file.get(at..at + 4)?.try_into().ok()?));
+      [word(16)?, word(20)?]
+   } else if file.starts_with(b"GIF8") {
+      [little(6)?, little(8)?]
+   } else if file.starts_with(b"RIFF") && file.get(8..12)? == b"WEBP" {
+      match file.get(12..16)? {
+         b"VP8 " => [little(26)? & 0x3FFF, little(28)? & 0x3FFF],
+         b"VP8L" => {
+            let bits = u32::from_le_bytes(file.get(21..25)?.try_into().ok()?);
+            [(bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1]
+         },
+         b"VP8X" => {
+            let three = |at: usize| {
+               Some(little(at)? + (u32::from(*file.get(at + 2)?) << 16) + 1)
+            };
+            [three(24)?, three(27)?]
+         },
+         _ => return None,
+      }
+   } else if file.starts_with(&[0xFF, 0xD8]) {
+      let mut at = 2;
+      loop {
+         let &[0xFF, kind] = file.get(at..at + 2)? else {
+            return None;
+         };
+         // A start of frame: every 0xC0 block but the Huffman, arithmetic and
+         // extension ones.
+         if matches!(kind, 0xC0..=0xCF) && !matches!(kind, 0xC4 | 0xC8 | 0xCC) {
+            break [big(at + 7)?, big(at + 5)?];
+         }
+         at += 2 + usize::try_from(big(at + 2)?).ok()?;
+      }
+   } else {
+      return None;
+   };
+   size.iter().all(|&side| side > 0).then_some(size)
+}
+
+#[must_use]
+pub fn background(primary: u32, secondary: u32) -> Option<Background> {
+   let colors = [primary, secondary].map(|color| color & 0xFF_FFFF);
+   BACKGROUNDS.read().ok()?.get(&colors).cloned()
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -53,5 +158,37 @@ mod tests {
       assert_eq!(of(first).as_deref(), Some(url));
       assert_eq!(of(first + 1), None);
       assert_eq!(of(1_200_000_000_000_000_000), None);
+   }
+
+   #[test]
+   fn a_profile_is_known_by_its_two_colors() {
+      let picture = Background {
+         url:  "https://example.com/a.png".to_owned(),
+         zoom: 1.0,
+         at:   [50.0, 50.0],
+      };
+      set_background([0x10_2030, 0x40_5060], picture.clone());
+      // Phoenix keeps an opaque alpha with them.
+      assert_eq!(background(0xFF10_2030, 0xFF40_5060), Some(picture));
+      assert_eq!(background(0x40_5060, 0x10_2030), None);
+   }
+
+   #[test]
+   fn sizes_of_every_kind_of_picture() {
+      let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+      png.extend([0, 0, 4, 148, 0, 0, 3, 9]);
+      assert_eq!(size_in(&png), Some([1172, 777]));
+      assert_eq!(size_in(b"GIF89a\x20\x03\xc2\x01"), Some([800, 450]));
+      // An `APP0` block, a Huffman table, then the frame.
+      let jpeg = [
+         0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xC4, 0, 3, 9, 0xFF, 0xC2, 0, 17, 8, 2, 40, 2,
+         224, 3,
+      ];
+      assert_eq!(size_in(&jpeg), Some([736, 552]));
+      let mut webp = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\0\0\0\0".to_vec();
+      webp.extend([0xA6, 2, 0, 0xC3, 1, 0]);
+      assert_eq!(size_in(&webp), Some([679, 452]));
+      assert_eq!(size_in(b"<html>"), None);
+      assert_eq!(size_in(&jpeg[..12]), None);
    }
 }
