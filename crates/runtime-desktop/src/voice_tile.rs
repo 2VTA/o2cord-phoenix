@@ -1,7 +1,7 @@
 //! o2cord: a picture behind somebody's tile in a call.
 //!
-//! Discord picks a tile's colour from whose it is, then another function paints
-//! that colour on the tile's box before anything is put in it. The colour of
+//! Discord picks a tile's colour from whose it is, then one of two functions
+//! paints that colour on the tile's box before anything is put in it. The colour of
 //! somebody with a picture is marked with the smallest change of its alpha,
 //! which nothing can see, and where a marked colour is painted the picture goes
 //! into the box after it ([`phoenix_runtime::pictures::tile`]).
@@ -31,19 +31,20 @@ use crate::gpui::{
 
 /// `tile_color(out, user, _, _, _, app) -> out`.
 type ColorFn = unsafe extern "C" fn(*mut u8, u64, usize, usize, usize, usize) -> *mut u8;
-/// `paint(out, div, &(radius, color)) -> out`.
-type PaintFn = unsafe extern "C" fn(*mut RawDiv, *mut RawDiv, *const u8) -> *mut RawDiv;
+/// `paint(out, &color, div, &corners) -> out`.
+type PaintFn =
+   unsafe extern "C" fn(*mut RawDiv, *const u8, *mut RawDiv, *const f32) -> *mut RawDiv;
 
 /// In the colour: its kind, then up to two colours as `[h, s, l, a]`. This is
 /// the first one's alpha.
 const ALPHA: usize = 4 + 12;
-/// In what `paint` gets: a pointer to the radius, then the colour.
-const PAINTED: usize = 8;
 /// More people with a picture than this stay as Discord paints them.
 const MOST: usize = 4096;
+/// A tile's corners when the painting is told none.
+const RADIUS: f32 = 8.0;
 
 static COLOR: OnceLock<ColorFn> = OnceLock::new();
-static PAINT: OnceLock<PaintFn> = OnceLock::new();
+static PAINT: [OnceLock<PaintFn>; 2] = [OnceLock::new(), OnceLock::new()];
 /// Who has been marked, the mark being the place in this list.
 static MARKED: RwLock<Vec<u64>> = RwLock::new(Vec::new());
 
@@ -57,10 +58,15 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       .and_then(|found| {
          // SAFETY: the two functions the locator found, whose arguments the
          // detours forward unchanged.
-         let paint = unsafe { image.hook_entry(found.paint, painted as *const () as usize) }
-            .map_err(|err| err.to_string())?;
-         // SAFETY: the trampoline keeps the signature.
-         let _ = PAINT.set(unsafe { std::mem::transmute::<usize, PaintFn>(paint) });
+         for (slot, at, detour) in [
+            (&PAINT[0], found.paint, painted::<0> as *const () as usize),
+            (&PAINT[1], found.paint_other, painted::<1> as *const () as usize),
+         ] {
+            // SAFETY: as above.
+            let paint = unsafe { image.hook_entry(at, detour) }.map_err(|err| err.to_string())?;
+            // SAFETY: the trampoline keeps the signature.
+            let _ = slot.set(unsafe { std::mem::transmute::<usize, PaintFn>(paint) });
+         }
          // SAFETY: as above.
          let color = unsafe { image.hook_entry(found.color, colored as *const () as usize) }
             .map_err(|err| err.to_string())?;
@@ -70,9 +76,10 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       });
    match hooked {
       Ok(found) => log::info!(
-         "voice tile: hooked the colour @ {:#x} and the painting @ {:#x}",
+         "voice tile: hooked the colour @ {:#x} and the paintings @ {:#x} and {:#x}",
          found.color,
-         found.paint
+         found.paint,
+         found.paint_other
       ),
       Err(err) => log::warn!("voice tile: {err}, tiles keep their colours"),
    }
@@ -128,26 +135,33 @@ unsafe extern "C" fn colored(
    ret
 }
 
-unsafe extern "C" fn painted(out: *mut RawDiv, div: *mut RawDiv, args: *const u8) -> *mut RawDiv {
-   // Read first: the original may take what `args` points at.
+unsafe extern "C" fn painted<const WHICH: usize>(
+   out: *mut RawDiv,
+   color: *const u8,
+   div: *mut RawDiv,
+   corners: *const f32,
+) -> *mut RawDiv {
+   // Read first: the original may take what these point at.
    let found = panic::catch_unwind(AssertUnwindSafe(|| {
-      if args.is_null() {
+      if color.is_null() {
          return None;
       }
-      // SAFETY: a live radius pointer and colour.
+      // SAFETY: a live colour, and the first of the four corner radii.
       let (radius, alpha) = unsafe {
-         let radius = args.cast::<*const f32>().read_unaligned();
-         let alpha = args.add(PAINTED + ALPHA).cast::<f32>().read_unaligned();
-         (radius.as_ref().copied().unwrap_or(0.0), alpha)
+         let alpha = color.add(ALPHA).cast::<f32>().read_unaligned();
+         // The call view rounds its tiles after painting them, and hands none
+         // here: the corners Discord gives a tile then.
+         let radius = corners.as_ref().copied().filter(|&radius| radius > 0.0);
+         (radius.unwrap_or(RADIUS), alpha)
       };
       let url = phoenix_runtime::pictures::tile(marked(alpha)?)?;
       Some((url, radius))
    }))
    .ok()
    .flatten();
-   let original = PAINT.get().expect("set before the hook runs");
+   let original = PAINT[WHICH].get().expect("set before the hook runs");
    // SAFETY: the original's own arguments.
-   let ret = unsafe { original(out, div, args) };
+   let ret = unsafe { original(out, color, div, corners) };
    let app = APP.get();
    if let Some((url, radius)) = found
       && !out.is_null()
