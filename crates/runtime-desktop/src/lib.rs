@@ -68,6 +68,8 @@ mod no_tracking;
 mod notices;
 mod observers;
 mod onboarding;
+mod open_server;
+mod title_buttons;
 mod os;
 mod pending_delete;
 mod nameplate_opacity;
@@ -86,6 +88,7 @@ mod rows;
 mod safe_mode;
 mod selectable;
 mod server_list;
+mod server_look;
 mod server_tooltip;
 mod settings;
 mod shortcuts;
@@ -509,6 +512,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       views::install(&ix);
       feature("nameplate_opacity", || nameplate_opacity::install(&image, &ix));
       feature("profile_background", || profile_background::install(&image, &ix));
+      feature("server_look", || server_look::install(&image, &ix));
+      feature("title_buttons", || title_buttons::install(&image, &ix));
    }
    feature("spotify", || spotify::install(&ix));
    feature("sidebar", || sidebar::install(&image, &ix));
@@ -589,6 +594,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
 /// Starts phoenix inside Desktop Phoenix, on what [`prepare`] hooked.
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
    safe_mode::begin(&home);
+   open_server::install();
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
    phoenix_runtime::update::adopt_staged(&home, &home.join("plugins"));

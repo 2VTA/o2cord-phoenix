@@ -124,9 +124,12 @@ unsafe extern "C" fn load_detour(sret: *mut Loaded, path: *const u8, len: usize)
    if !path.is_null() && len > PREFIX.len() && len < 128 && !sret.is_null() {
       // SAFETY: the loader's path, `len` bytes of UTF-8.
       let bytes = unsafe { std::slice::from_raw_parts(path, len) };
-      if bytes.starts_with(PREFIX.as_bytes())
-         && let Ok(path) = std::str::from_utf8(bytes)
-         && let Some(owned) = copy_icon(path)
+      if let Ok(path) = std::str::from_utf8(bytes)
+         && let Some(owned) = if path.starts_with(PREFIX) {
+            copy_icon(path)
+         } else {
+            crate::server_look::asset(path).and_then(|file| copy(&file))
+         }
       {
          // SAFETY: `sret` is the loader's result slot.
          unsafe { sret.write(owned) };
@@ -147,12 +150,17 @@ fn copy_icon(path: &str) -> Option<Loaded> {
       .unwrap_or_else(PoisonError::into_inner)
       .get(path)?
       .clone();
-   let ptr = gpui::host_alloc(svg.len().max(1), 1)?;
-   // SAFETY: `ptr` holds `svg.len()` fresh bytes.
-   unsafe { std::ptr::copy_nonoverlapping(svg.as_ptr(), ptr, svg.len()) };
+   copy(&svg)
+}
+
+/// `bytes` in a fresh `Vec` from Discord's allocator.
+fn copy(bytes: &[u8]) -> Option<Loaded> {
+   let ptr = gpui::host_alloc(bytes.len().max(1), 1)?;
+   // SAFETY: `ptr` holds `bytes.len()` fresh bytes.
+   unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
    Some(Loaded {
-      cap: svg.len(),
+      cap: bytes.len(),
       ptr,
-      len: svg.len(),
+      len: bytes.len(),
    })
 }

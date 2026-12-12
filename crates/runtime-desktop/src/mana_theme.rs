@@ -1228,6 +1228,35 @@ pub fn read_token(name: &str) -> Option<Color> {
    Some(Color::from_rgba_u32(unsafe { ptr.read() }))
 }
 
+/// o2cord: what Discord or the theme showing gives a token, without
+/// [`crate::server_look::tints`].
+pub fn own_token(name: &str) -> Option<Color> {
+   let hooks = HOOKS.get()?;
+   let state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+   let base = state.base.as_ref()?;
+   if let Some(color) = state
+      .active_spec
+      .as_ref()
+      .and_then(|spec| spec.for_mode(base.base_mode).tokens.get(name))
+   {
+      return Some(*color);
+   }
+   let mut table = base.colors.clone();
+   drop(state);
+   let ptr = lookup_token_mut(hooks.get_mut, &mut table, name)?;
+   // SAFETY: `lookup_token_mut` verified `ptr` is 4-aligned and inside `table`.
+   Some(Color::from_rgba_u32(unsafe { ptr.read() }))
+}
+
+/// o2cord: lays [`crate::server_look::tints`] over the colors again after they
+/// changed.
+pub fn tint_changed() {
+   if HOOKS.get().is_some() {
+      PENDING_APPLY.store(true, Ordering::Release);
+      crate::modal::force_redraw();
+   }
+}
+
 /// Snapshot of live theme status and key resolved tokens for `/themes/tokens`.
 #[must_use]
 pub fn debug_tokens(requested: Option<&[String]>) -> DebugTokens {
@@ -1820,7 +1849,8 @@ fn build_active_colors(
 ) -> (AlignedBuf, ThemeMode, usize, Option<f32>) {
    let mut table = base.clone();
    let Some(spec) = spec else {
-      return (table, base_mode, 0, None);
+      let hits = tint(hooks, &mut table, base_mode);
+      return (table, base_mode, hits, None);
    };
    let mut resolved = spec.for_mode(base_mode);
    // Its surfaces are translucent for the shader under them, and with none
@@ -1841,7 +1871,38 @@ fn build_active_colors(
          hits += 1;
       }
    }
+   hits += tint(hooks, &mut table, resolved.mode);
    (table, resolved.mode, hits, resolved.radius_scale)
+}
+
+/// Makes the surfaces see-through that [`crate::server_look`] wants so, and
+/// returns how many there were. Only for dark looks: their text is the light
+/// one, which the dark over the picture is for.
+fn tint(hooks: &Hooks, table: &mut AlignedBuf, mode: ThemeMode) -> usize {
+   let Some(tints) = (mode == ThemeMode::Dark)
+      .then(crate::server_look::tints)
+      .flatten()
+   else {
+      return 0;
+   };
+   let mut hits = 0;
+   for (name, opaque) in tints {
+      if let Some(ptr) = lookup_token_mut(hooks.get_mut, table, name) {
+         // SAFETY: `lookup_token_mut` verified `ptr` is 4-aligned and inside `table`.
+         unsafe {
+            let color = Color::from_rgba_u32(ptr.read());
+            #[expect(
+               clippy::cast_possible_truncation,
+               clippy::cast_sign_loss,
+               reason = "a fraction of a byte"
+            )]
+            let alpha = (f32::from(color.a) * opaque) as u8;
+            ptr.write(color.with_alpha(alpha).to_rgba_u32());
+         }
+         hits += 1;
+      }
+   }
+   hits
 }
 
 fn read_u64(buf: &[u8], at: usize) -> u64 {

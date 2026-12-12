@@ -34,7 +34,14 @@ type RenderFn = unsafe extern "C" fn(*mut RawAnyElement, *mut u8, usize, usize) 
 /// `Option<(primary, secondary)>`.
 const CONTENT: usize = 0x00;
 const COLORS: usize = 0x60;
+/// Which of the profiles it is, the row of the table of widths its render
+/// reads: 300, 600, 962 and 400 wide.
+const KIND: usize = 0x72;
+const WINDOW: u8 = 1;
+const WIDE_WINDOW: u8 = 2;
 
+/// The card o2cord's editor places a picture on, as `frame.tsx` has it.
+const CARD: f32 = 640.0 / 300.0;
 
 static ORIGINAL: OnceLock<RenderFn> = OnceLock::new();
 
@@ -99,11 +106,23 @@ unsafe fn draw(surface: *mut u8, cx: usize) {
       log::warn!("profile background: no room for the picture ({count} of {room})");
       return;
    }
+   // The same as every o2cord does it (`applyFrame` and `applyFullWindowPicture`
+   // of `profileTheme`): the place somebody chose is for the small card, and the
+   // big window is filled from the top, the wide one from a bit below it.
+   // SAFETY: a live component; the byte is the one its render reads.
+   let (zoom, spot, place) = match unsafe { surface.add(KIND).read() } {
+      WINDOW => (1.0, [50.0, 0.0], gpui::Place::Cover),
+      WIDE_WINDOW => (1.0, [50.0, 30.0], gpui::Place::Cover),
+      #[expect(clippy::float_cmp, reason = "exactly what a picture never placed has")]
+      _ if found.zoom == 1.0 && found.at == [50.0; 2] => (1.0, [50.0; 2], gpui::Place::Cover),
+      _ => (found.zoom, found.at, gpui::Place::Card(CARD)),
+   };
    let picture = gpui::with_app(ptr::with_exposed_provenance_mut(cx), || {
       gpui::backdrop_any(&found.url, &gpui::Backdrop {
          shape: phoenix_runtime::pictures::shape(&found.url),
-         zoom:  found.zoom,
-         at:    found.at,
+         zoom,
+         at: spot,
+         place,
       })
    });
    let Some(picture) = picture else { return };

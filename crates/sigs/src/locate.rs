@@ -110,6 +110,8 @@ pub mod titlebar;
 pub mod tokio;
 #[cfg(desktop_locators)]
 pub mod wheel;
+#[cfg(desktop_locators)]
+pub mod workspace;
 
 #[cfg(desktop_locators)]
 pub mod gpui;
@@ -1140,6 +1142,19 @@ pub const LOCATORS: &[Locator] = &[
             Ok("arm64 not supported yet".to_owned())
          } else {
             profile_theme::profile_theme(ix).map(|found| format!("{found:x?}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "workspace",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok("arm64 not supported yet".to_owned())
+         } else {
+            let inbox = workspace::inbox(ix)?;
+            workspace::render(ix).map(|found| format!("{found:x?}, inbox {inbox:x?}"))
          }
       },
    },

@@ -1765,7 +1765,17 @@ fn add_composer_button<'js>(
    let label = options.get::<_, String>("label")?;
    let tint = options.get::<_, Option<u32>>("tint")?;
    let icon = composer_icon(options.get::<_, Option<String>>("icon")?);
-   let on_press = options.get::<_, Function<'js>>("onPress")?;
+   let title = place == buttons::Place::Title;
+   let on_press = options.get::<_, Option<Function<'js>>>("onPress")?;
+   let opens_page = title && on_press.is_none();
+   let on_press = match on_press {
+      Some(on_press) => on_press,
+      None if title => Function::new(ctx.clone(), || {})?,
+      None => options.get::<_, Function<'js>>("onPress")?,
+   };
+   if title && !crate::title_buttons::ready() {
+      return noop_handle(ctx);
+   }
    if place == buttons::Place::Account && !buttons::account_hooked() {
       log::warn!("[{plugin}] addAccountButton: the account row isn't hooked on this build");
       return noop_handle(ctx);
@@ -1784,6 +1794,9 @@ fn add_composer_button<'js>(
       .push((id, plugin.to_owned(), on_press));
    drop(registry);
    let state = Rc::new(RefCell::new((label.clone(), tint, icon)));
+   if opens_page {
+      buttons::opens_page(id, plugin);
+   }
    buttons::set(place, Button {
       id,
       label,
@@ -2695,6 +2708,32 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          hide(&ctx, &hide_owner, &id)
       })?,
    )?;
+   // o2cord: see `crate::server_look`.
+   ui.set(
+      "serverPictures",
+      Function::new(ctx.clone(), |strength: Opt<f64>| {
+         #[expect(clippy::cast_possible_truncation, reason = "a few digits are enough")]
+         crate::server_look::set(strength.0.map(|strength| strength as f32));
+      })?,
+   )?;
+   ui.set(
+      "serverPicture",
+      Function::new(ctx.clone(), |server: String, url: Opt<String>| {
+         if let Ok(server) = server.parse() {
+            let url = url.0.filter(|url| url.starts_with("https://"));
+            crate::server_look::give(server, url);
+         }
+      })?,
+   )?;
+   #[cfg(windows)]
+   ui.set(
+      "chooseServerPicture",
+      Function::new(ctx.clone(), || crate::server_look::choose())?,
+   )?;
+   ui.set(
+      "forgetServerPicture",
+      Function::new(ctx.clone(), || crate::server_look::forget())?,
+   )?;
    if sidebar::ready() {
       let collapse_owner = plugin.to_owned();
       ui.set(
@@ -2749,6 +2788,19 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
             &composer_owner,
             &options,
             composer::buttons::Place::Composer,
+         )
+      })?,
+   )?;
+   // o2cord: see `crate::title_buttons`.
+   let title_owner = plugin.to_owned();
+   ui.set(
+      "addTitleButton",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         add_composer_button(
+            &ctx,
+            &title_owner,
+            &options,
+            composer::buttons::Place::Title,
          )
       })?,
    )?;
