@@ -12,6 +12,7 @@ use std::{
       RwLock,
       atomic::{
          AtomicU32,
+         AtomicU64,
          Ordering,
       },
    },
@@ -65,13 +66,28 @@ pub struct Background {
    pub at:   [f32; 2],
 }
 
-static BACKGROUNDS: LazyLock<RwLock<HashMap<[u32; 2], Background>>> =
+/// By a profile's two colors and the server it is for, 0 for everywhere.
+static BACKGROUNDS: LazyLock<RwLock<HashMap<([u32; 2], u64), Background>>> =
    LazyLock::new(RwLock::default);
 
-/// Gives the profile drawn in exactly these two colors a picture.
-pub fn set_background(colors: [u32; 2], background: Background) {
+/// The server that is open, 0 in direct messages and before one is known.
+static SERVER: AtomicU64 = AtomicU64::new(0);
+
+/// Says which server is open, and returns the one before.
+pub fn set_server(server: u64) -> u64 {
+   SERVER.swap(server, Ordering::Relaxed)
+}
+
+#[must_use]
+pub fn server() -> u64 {
+   SERVER.load(Ordering::Relaxed)
+}
+
+/// Gives the profile drawn in exactly these two colors a picture: while
+/// `server` is open, or everywhere else with 0.
+pub fn set_background(colors: [u32; 2], server: u64, background: Background) {
    if let Ok(mut backgrounds) = BACKGROUNDS.write() {
-      backgrounds.insert(colors.map(|color| color & 0xFF_FFFF), background);
+      backgrounds.insert((colors.map(|color| color & 0xFF_FFFF), server), background);
    }
 }
 
@@ -158,7 +174,11 @@ fn size_in(file: &[u8]) -> Option<[u32; 2]> {
 #[must_use]
 pub fn background(primary: u32, secondary: u32) -> Option<Background> {
    let colors = [primary, secondary].map(|color| color & 0xFF_FFFF);
-   BACKGROUNDS.read().ok()?.get(&colors).cloned()
+   let backgrounds = BACKGROUNDS.read().ok()?;
+   backgrounds
+      .get(&(colors, server()))
+      .or_else(|| backgrounds.get(&(colors, 0)))
+      .cloned()
 }
 
 /// What plays while a profile is open: where the file is, where in it to start
@@ -212,10 +232,19 @@ mod tests {
          zoom: 1.0,
          at:   [50.0, 50.0],
       };
-      set_background([0x10_2030, 0x40_5060], picture.clone());
+      set_background([0x10_2030, 0x40_5060], 0, picture.clone());
       // Phoenix keeps an opaque alpha with them.
-      assert_eq!(background(0xFF10_2030, 0xFF40_5060), Some(picture));
+      assert_eq!(background(0xFF10_2030, 0xFF40_5060), Some(picture.clone()));
       assert_eq!(background(0x40_5060, 0x10_2030), None);
+      // A server's own picture, only while that server is open.
+      let here = Background { zoom: 2.0, ..picture.clone() };
+      set_background([0x10_2030, 0x40_5060], 7, here.clone());
+      assert_eq!(background(0x10_2030, 0x40_5060), Some(picture.clone()));
+      set_server(7);
+      assert_eq!(background(0x10_2030, 0x40_5060), Some(here));
+      set_server(8);
+      assert_eq!(background(0x10_2030, 0x40_5060), Some(picture));
+      set_server(0);
    }
 
    #[test]

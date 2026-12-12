@@ -1105,10 +1105,17 @@ fn api<'js>(
       "profileBackground",
       Function::new(
          ctx.clone(),
-         move |ctx: Ctx<'js>, primary: u32, secondary: u32, url: String, zoom: f64, x: f64, y: f64| {
+         move |ctx: Ctx<'js>, colors: Vec<u32>, url: String, place: Vec<f64>, server: Opt<String>| {
             let url = checked_icon(&ctx, &name, Some(url))?.unwrap_or_default();
+            let (&[primary, secondary], &[zoom, x, y]) = (&*colors, &*place) else {
+               return Err(rquickjs::Exception::throw_type(
+                  &ctx,
+                  "profileBackground: two colors and [zoom, x, y]",
+               ));
+            };
+            let server = server.0.and_then(|server| server.parse().ok()).unwrap_or(0);
             #[expect(clippy::cast_possible_truncation, reason = "a few digits are enough")]
-            crate::pictures::set_background([primary, secondary], crate::pictures::Background {
+            crate::pictures::set_background([primary, secondary], server, crate::pictures::Background {
                url,
                zoom: zoom as f32,
                at: [x as f32, y as f32],

@@ -1073,10 +1073,11 @@ declare namespace Phoenix {
     /// Draws every nameplate at least this opaque, 0 to 1, where Discord draws them at 0.4 to 0.6
     /// until they are pointed at. 0 leaves it to Discord. o2cord only.
     nameplateOpacity(opacity: number): void;
-    /// Draws the picture at `url` behind the profile whose `theme_colors` are exactly `primary` and
-    /// `secondary`, zoomed by `zoom` around the point `x`%, `y`% of it. o2cord only.
+    /// Draws the picture at `url` behind the profile whose `theme_colors` are exactly `colors`,
+    /// placed as `[zoom, x%, y%]` on a 300 x 640 card. With `server`, only while that server is
+    /// open, instead of the one given without. o2cord only.
     profileBackground(
-      primary: number, secondary: number, url: string, zoom: number, x: number, y: number
+      colors: [number, number], url: string, place: [number, number, number], server?: string
     ): void;
     /// Shows a status the way games do: `application` is the id it is for, `account` the user id
     /// of the account (empty: the first one signed in) and `activity` the JSON that Discord's
@@ -1655,6 +1656,9 @@ declare namespace Phoenix {
     /// its tooltip. A `res://` icon shows `label` instead. Only Desktop Phoenix draws it;
     /// elsewhere it does nothing.
     addAccountButton(options: ButtonOptions): ButtonRemover;
+    /// In the bar at the top of the window, left of Inbox: `icon` as SVG source, with `label` as
+    /// its tooltip. Without `onPress` it opens the plugin's own page. o2cord only.
+    addTitleButton?(options: Omit<ButtonOptions, "onPress"> & { onPress?(): void }): ButtonRemover;
     /// A line under each message's content, or after its timestamp with `placement: "header"`.
     /// It runs once per message and place, and the result is kept until `update`.
     addMessageAccessory(options: {
@@ -1797,6 +1801,16 @@ declare namespace Phoenix {
     /// Unlocks Go Live's Nitro and boost tiers (HD, 1080p, 1440p, Source, 60 FPS) until the
     /// returned function runs. A no-op on mobile and where the checks could not be hooked.
     unlockStreamQuality?(): Remover;
+    /// Draws servers' pictures behind Discord while they are open, `strength` (0 to 1) of them
+    /// showing, or stops with nothing given. A server's picture is the file named by its id in
+    /// o2cord's `server-pictures` folder, or else the one from `serverPicture`. o2cord only.
+    serverPictures?(strength?: number): void;
+    /// Gives a server the picture at an `https` address, or takes it back. o2cord only.
+    serverPicture?(serverId: string, url?: string): void;
+    /// Asks for a picture on this PC for the open server. Windows only. o2cord only.
+    chooseServerPicture?(): void;
+    /// Takes away the picture the open server has from this PC. o2cord only.
+    forgetServerPicture?(): void;
     /// Collapses the channel sidebar to the server rail until the returned function runs, the
     /// way Discord's member list toggle hides members. The width the user dragged it to comes
     /// back on restore. Available on Desktop Phoenix builds with a recognized sidebar.

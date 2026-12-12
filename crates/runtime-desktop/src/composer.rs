@@ -203,7 +203,13 @@ pub mod buttons {
       Composer,
       /// The account row at the foot of the channel list, ahead of Mute.
       Account,
+      /// o2cord: the bar at the top of the window, left of Inbox.
+      Title,
    }
+
+   static TITLE: Mutex<Vec<Button>> = Mutex::new(Vec::new());
+   /// The plugins whose button opens their own page, by button id.
+   static PAGES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
 
    static BUTTONS: Mutex<Vec<Button>> = Mutex::new(Vec::new());
    static ACCOUNT: Mutex<Vec<Button>> = Mutex::new(Vec::new());
@@ -212,6 +218,7 @@ pub mod buttons {
       match place {
          Place::Composer => &BUTTONS,
          Place::Account => &ACCOUNT,
+         Place::Title => &TITLE,
       }
    }
 
@@ -229,7 +236,53 @@ pub mod buttons {
       drop(buttons);
       match place {
          Place::Composer => invalidate_composers(),
-         Place::Account => accessories::invalidate_discord_windows(),
+         Place::Account | Place::Title => accessories::invalidate_discord_windows(),
+      }
+   }
+
+   /// Button `id` opens `plugin`'s page.
+   pub fn opens_page(id: u64, plugin: &str) {
+      PAGES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .push((id, plugin.to_owned()));
+   }
+
+   /// Puts the title buttons into `row`, the window bar's. They are as large as
+   /// Discord's own there: 1.5rem around an icon of 1rem.
+   pub fn join_title(row: &mut RawDiv) {
+      const ICON_REMS: f32 = 1.0;
+      const PAD_REMS: f32 = 0.25;
+      const TOOLTIP_BELOW: u8 = 1;
+      let buttons = TITLE.lock().unwrap_or_else(PoisonError::into_inner);
+      if buttons.is_empty() {
+         return;
+      }
+      let Some(mut ours) = h_row(0.0, false) else {
+         return;
+      };
+      style_div(&mut ours, |s| s.lengths(&s.at.gap, gpui_rems(0.5)));
+      for button in buttons.iter() {
+         let Some(mut cell) = sized_button(button, PAD_REMS, ICON_REMS) else {
+            continue;
+         };
+         #[cfg(all(windows, x86_desktop))]
+         {
+            style_div(&mut cell, |s| s.lengths(&s.at.corner_radii, gpui_rems(0.25)));
+            gpui::hover_background(&mut cell, &format!("o2cord-title-{}", button.id), [
+               0.0, 0.0, 1.0, 0.1,
+            ]);
+         }
+         if let Some(found) = CLICKABLE.get() {
+            let mut cell = tooltipped(cell, button, found, "o2cord-title-tip", TOOLTIP_BELOW);
+            push_any(&mut ours, &mut cell);
+         } else {
+            ours = push_div(ours, cell);
+         }
+      }
+      drop(buttons);
+      if let Some(mut ours) = gpui::div_any(ours) {
+         push_any(row, &mut ours);
       }
    }
 
@@ -247,13 +300,22 @@ pub mod buttons {
 
    /// Stops drawing the buttons `ids`, wherever they are.
    pub fn remove(ids: &[u64]) {
-      let [composer_changed, account_changed] = [Place::Composer, Place::Account].map(|place| {
+      PAGES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .retain(|(id, _)| !ids.contains(id));
+      let [composer_changed, account_changed, title_changed] = [
+         Place::Composer,
+         Place::Account,
+         Place::Title,
+      ]
+      .map(|place| {
          let mut buttons = list(place).lock().unwrap_or_else(PoisonError::into_inner);
          let before = buttons.len();
          buttons.retain(|button| !ids.contains(&button.id));
          buttons.len() != before
       });
-      if account_changed {
+      if account_changed || title_changed {
          accessories::invalidate_discord_windows();
       } else if composer_changed {
          invalidate_composers();
@@ -513,7 +575,7 @@ pub mod buttons {
    fn push_cell(mut row: RawDiv, cell: RawDiv, button: &Button, prefix: &str) -> RawDiv {
       match CLICKABLE.get() {
          Some(found) => {
-            push_any(&mut row, &mut tooltipped(cell, button, found, prefix));
+            push_any(&mut row, &mut tooltipped(cell, button, found, prefix, TOOLTIP_ABOVE));
             row
          },
          None => push_div(row, cell),
@@ -569,12 +631,13 @@ pub mod buttons {
    }
 
    /// `cell` inside a Mana `Clickable` labeled `button.label`, which shows the
-   /// label as its tooltip above the button.
+   /// label as its tooltip at `placement` from the button.
    fn tooltipped(
       cell: RawDiv,
       button: &Button,
       found: &clickable::Clickable,
       prefix: &str,
+      placement: u8,
    ) -> RawAnyElement {
       type NewFn =
          unsafe extern "C" fn(*mut u8, *const u8, usize, *mut gpui::SharedString) -> *mut u8;
@@ -600,7 +663,7 @@ pub mod buttons {
          ptr::copy_nonoverlapping(at, div.as_mut_ptr(), found.inner_size);
          push_any(&mut div, &mut inner);
          ptr::copy_nonoverlapping(div.as_mut_ptr(), at, found.inner_size);
-         built.put(found.tooltip, TOOLTIP_ABOVE);
+         built.put(found.tooltip, placement);
          into_any(out.as_mut_ptr(), built.as_mut_ptr());
          out.assume_init()
       }
@@ -610,7 +673,7 @@ pub mod buttons {
    pub fn element(button: &Button) -> Option<RawAnyElement> {
       let cell = icon_button(button, 0.0)?;
       match CLICKABLE.get() {
-         Some(found) => Some(tooltipped(cell, button, found, "sunbird-gif")),
+         Some(found) => Some(tooltipped(cell, button, found, "sunbird-gif", TOOLTIP_ABOVE)),
          None => gpui::div_any(cell),
       }
    }
@@ -619,6 +682,10 @@ pub mod buttons {
    /// interactive icon color, or the plugin's tint while it has one, with
    /// `pad_rems` around it.
    fn icon_button(button: &Button, pad_rems: f32) -> Option<RawDiv> {
+      sized_button(button, pad_rems, ICON_REMS)
+   }
+
+   fn sized_button(button: &Button, pad_rems: f32, icon_rems: f32) -> Option<RawDiv> {
       let color = button.tint.map_or_else(
          || crate::mana_theme::color_to_hsla(crate::mana_theme::sunbird_palette().icon, None),
          gpui::argb_to_hsla,
@@ -636,7 +703,7 @@ pub mod buttons {
       });
       if let Some(mut icon) = button
          .icon
-         .and_then(|path| svg_any(path, gpui_rems(ICON_REMS), color))
+         .and_then(|path| svg_any(path, gpui_rems(icon_rems), color))
       {
          push_any(&mut cell, &mut icon);
       } else {
@@ -676,11 +743,21 @@ pub mod buttons {
       phase: u8,
       hitbox: *const c_void,
       window: *const c_void,
-      _app: *mut u8,
+      app: *mut u8,
    ) {
       let _ = panic::catch_unwind(|| {
          if phase == modal::PHASE_BUBBLE && modal::hovered(hitbox, window) {
             let id = data as u64;
+            let page = PAGES
+               .lock()
+               .unwrap_or_else(PoisonError::into_inner)
+               .iter()
+               .find(|(button, _)| *button == id)
+               .map(|(_, plugin)| plugin.clone());
+            if let Some(plugin) = page {
+               gpui::open_plugin(&plugin, window.cast_mut(), app.cast());
+               return;
+            }
             // GPUI draws the picker over the toast a press may raise, so it
             // closes through Discord's own Ctrl+G, as `gif_menu` does.
             #[cfg(any(x86_desktop, target_os = "macos"))]

@@ -191,6 +191,14 @@ pub fn collapse(hold: bool) -> bool {
    true
 }
 
+/// How wide the server list is, in pixels.
+pub fn rail_width() -> f32 {
+   RAIL.get().map_or(72.0, |rail| {
+      // SAFETY: Discord's own getter of a constant, without arguments.
+      unsafe { rail() }
+   }) + RAIL_BORDER
+}
+
 /// Whether a plugin holds the sidebar collapsed.
 pub fn collapsed() -> bool {
    COLLAPSED.load(Ordering::Acquire)

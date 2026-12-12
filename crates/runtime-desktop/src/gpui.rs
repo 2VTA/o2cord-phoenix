@@ -289,6 +289,8 @@ pub fn fraction(f: f32) -> u64 {
 
 /// `CursorStyle::PointingHand`.
 const CURSOR_POINTING_HAND: u8 = 5;
+/// `Position::Relative`.
+const POSITION_RELATIVE: u8 = 0;
 /// `Position::Absolute`.
 const POSITION_ABSOLUTE: u8 = 1;
 /// `Overflow::Hidden`.
@@ -804,6 +806,11 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          _ => {},
       }
    });
+}
+
+/// o2cord: opens plugin `name`'s own page over whatever is showing.
+pub fn open_plugin(name: &str, window: *mut c_void, app: *mut c_void) {
+   plugin_page::open(name, window, app);
 }
 
 /// Asks for a plugin repository to add to the catalog.
@@ -2348,60 +2355,154 @@ pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<R
    )
 }
 
-/// How a picture behind a box sits: its width over its height where known, its
-/// zoom, and the point of it kept in sight in percent.
+/// How a [`Backdrop`] sits in its box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+   /// Like CSS's `background-size: cover` and `background-position`, zoomed.
+   Cover,
+   /// As placed on a card this much taller than wide, kept to its top: a
+   /// shorter box cuts the bottom off, and a taller one than the picture
+   /// reaches makes it grow around the middle of the top edge.
+   Card(f32),
+}
+
+/// `shape` is the picture's width over its height, once known, `zoom` how many
+/// times larger than covering it is, and `at` the part kept in sight, in
+/// percent.
 pub struct Backdrop {
    pub shape: Option<f32>,
    pub zoom:  f32,
    pub at:    [f32; 2],
+   pub place: Place,
 }
 
-/// The picture at `source` covering the box it is the first child of, like
-/// CSS's `background-size: cover` and `background-position`, zoomed.
+/// Where a picture goes on a card one wide and `tall` high, all in card widths:
+/// its left, top, width and height, and how far down it reaches.
+fn on_card(shape: f32, zoom: f32, at: [f32; 2], tall: f32) -> ([f32; 4], f32) {
+   let width = (tall * shape).max(1.0) * zoom;
+   let height = width / shape;
+   let (left, top) = ((1.0 - width) * at[0], (tall - height) * at[1]);
+   ([left, top, width, height], top + height)
+}
+
+/// The picture at `source` behind everything in the box it is the first child
+/// of.
 pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> {
-   let fill = |s: &Style| {
-      s.set(s.at.position, POSITION_ABSOLUTE);
-      s.lengths(&s.at.inset, gpui_px(0.0));
-   };
-   let mut image = image_sized(source, W_FULL, W_FULL, 0, true)?;
    let mut holder = raw_div()?;
    style_div(&mut holder, |s| {
       fill(s);
       s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
-   // A box of the picture's own shape, as big as covering takes, pushed `at`%
-   // of the holder along and pulled back by as much of itself.
-   let [x, y] = backdrop.at.map(|at| at.clamp(0.0, 100.0) / 100.0);
+   let mut image = image_sized(source, W_FULL, W_FULL, 0, true)?;
+   let at = backdrop.at.map(|at| at.clamp(0.0, 100.0) / 100.0);
+   let mut placed = match (backdrop.shape, backdrop.place) {
+      (None, _) => {
+         let mut whole = raw_div()?;
+         style_div(&mut whole, fill);
+         push_any(&mut whole, &mut image);
+         div_any(whole)?
+      },
+      // A box of the picture's own shape, as big as covering takes.
+      (Some(shape), Place::Cover) => {
+         shaped(shape, [backdrop.zoom; 2], Side::Height, at, image)?
+      },
+      (Some(shape), Place::Card(tall)) => {
+         let ([left, top, width, height], reach) = on_card(shape, backdrop.zoom, at, tall);
+         let mut sized = raw_div()?;
+         style_div(&mut sized, |s| {
+            let [up, _, _, side] = s.at.inset;
+            s.set(s.at.position, POSITION_ABSOLUTE);
+            s.length(up, fraction(top / reach));
+            s.length(side, fraction(left));
+            s.length(s.at.size[0], fraction(width));
+            s.length(s.at.size[1], fraction(height / reach));
+         });
+         push_any(&mut sized, &mut image);
+         // The card from its top to where the picture ends, which grows as a
+         // whole when that is not far enough.
+         shaped(1.0 / reach, [1.0; 2], Side::Width, [0.5, 0.0], div_any(sized)?)?
+      },
+   };
+   push_any(&mut holder, &mut placed);
+   div_any(holder)
+}
+
+/// A box over all of the one it goes in but `left` pixels, in `color`.
+pub fn layer(left: f32, color: Option<[f32; 4]>) -> Option<RawDiv> {
+   let mut layer = raw_div()?;
+   style_div(&mut layer, |s| {
+      fill(s);
+      let [_, _, _, side] = s.at.inset;
+      s.length(side, gpui_px(left));
+      if let Some(color) = color {
+         s.solid_background(color);
+      }
+   });
+   Some(layer)
+}
+
+/// A box as large as the one it goes in, for layers and what goes over them.
+pub fn whole() -> Option<RawDiv> {
+   let mut whole = raw_div()?;
+   style_div(&mut whole, |s| {
+      s.set(s.at.position, POSITION_RELATIVE);
+      s.length(s.at.size[0], W_FULL);
+      s.length(s.at.size[1], W_FULL);
+   });
+   Some(whole)
+}
+
+fn fill(s: &Style) {
+   s.set(s.at.position, POSITION_ABSOLUTE);
+   s.lengths(&s.at.inset, gpui_px(0.0));
+}
+
+/// The side a [`shaped`] box takes its size from.
+#[derive(Clone, Copy)]
+enum Side {
+   Width,
+   Height,
+}
+
+/// `inner` in a box of `shape`, width over height, whose `side` is `of` that
+/// side's fraction of the parent and whose other side is at least as much of
+/// its own, pushed `at` of the parent along and pulled back by as much of
+/// itself.
+fn shaped(
+   shape: f32,
+   of: [f32; 2],
+   side: Side,
+   at: [f32; 2],
+   mut inner: RawAnyElement,
+) -> Option<RawAnyElement> {
+   let [x, y] = at;
    let mut sized = raw_div()?;
    style_div(&mut sized, |s| {
-      let Some(shape) = backdrop.shape else {
-         fill(s);
-         return;
-      };
       let [top, _, _, left] = s.at.inset;
+      let (main, other) = match side {
+         Side::Width => (0, 1),
+         Side::Height => (1, 0),
+      };
       s.set(s.at.position, POSITION_ABSOLUTE);
       s.length(top, fraction(y));
       s.length(left, fraction(x));
-      s.length(s.at.size[1], fraction(backdrop.zoom));
-      s.length(s.at.min_size[0], fraction(backdrop.zoom));
+      s.length(s.at.size[main], fraction(of[main]));
+      s.length(s.at.min_size[other], fraction(of[other]));
       s.float(s.at.flex_shrink - ASPECT_RATIO, shape);
    });
    let mut pulled = raw_div()?;
    style_div(&mut pulled, |s| {
-      fill(s);
-      if backdrop.shape.is_some() {
-         let [top, right, bottom, left] = s.at.inset;
-         s.length(top, fraction(-y));
-         s.length(bottom, fraction(y));
-         s.length(left, fraction(-x));
-         s.length(right, fraction(x));
-      }
+      let [top, right, bottom, left] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(top, fraction(-y));
+      s.length(bottom, fraction(y));
+      s.length(left, fraction(-x));
+      s.length(right, fraction(x));
    });
-   push_any(&mut pulled, &mut image);
+   push_any(&mut pulled, &mut inner);
    push_any(&mut sized, &mut div_any(pulled)?);
-   push_any(&mut holder, &mut div_any(sized)?);
-   div_any(holder)
+   div_any(sized)
 }
 
 /// [`image_any`] taking encoded [`gpui_px`] or [`gpui_rems`] lengths.
