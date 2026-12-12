@@ -63,6 +63,7 @@ pub mod menu;
 #[cfg(desktop_locators)]
 pub mod pending;
 #[cfg(desktop_locators)]
+pub mod nameplate;
 pub mod profile_roles;
 pub mod profile_theme;
 #[cfg(desktop_locators)]
@@ -1115,6 +1116,19 @@ pub const LOCATORS: &[Locator] = &[
             hookable(ix, found.wayland)?,
             hookable(ix, found.x11)?
          ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "nameplate opacity",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok("arm64 not supported yet".to_owned())
+         } else {
+            let panel = nameplate::account_opacity(ix)?;
+            nameplate::opacity(ix).map(|found| format!("{found:x?}, account panel {panel:x?}"))
+         }
       },
    },
    #[cfg(desktop_locators)]

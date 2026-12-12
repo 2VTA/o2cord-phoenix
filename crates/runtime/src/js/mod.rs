@@ -1093,6 +1093,13 @@ fn api<'js>(
          Ok::<_, rquickjs::Error>(crate::pictures::number(&url).to_string())
       })?,
    )?;
+   api.set(
+      "nameplateOpacity",
+      Function::new(ctx.clone(), |opacity: f64| {
+         #[expect(clippy::cast_possible_truncation, reason = "a few digits are enough")]
+         crate::pictures::set_nameplate_opacity(opacity as f32);
+      })?,
+   )?;
    let name = plugin.to_owned();
    api.set(
       "profileBackground",

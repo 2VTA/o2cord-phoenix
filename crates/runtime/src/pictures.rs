@@ -10,6 +10,10 @@ use std::{
    sync::{
       LazyLock,
       RwLock,
+      atomic::{
+         AtomicU32,
+         Ordering,
+      },
    },
 };
 
@@ -38,6 +42,18 @@ pub fn of(number: u64) -> Option<String> {
    (number < NUMBERS)
       .then(|| PICTURES.read().ok()?.get(&number).cloned())
       .flatten()
+}
+
+/// The least a nameplate is opaque, as an `f32`'s bits. 0 leaves it to Discord.
+static NAMEPLATE_OPACITY: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_nameplate_opacity(opacity: f32) {
+   NAMEPLATE_OPACITY.store(opacity.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn nameplate_opacity() -> f32 {
+   f32::from_bits(NAMEPLATE_OPACITY.load(Ordering::Relaxed))
 }
 
 /// A profile's picture, and how it sits: the zoom, then the point of it kept in

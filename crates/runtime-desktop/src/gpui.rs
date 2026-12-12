@@ -2349,12 +2349,11 @@ pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<R
 }
 
 /// How a picture behind a box sits: its width over its height where known, its
-/// zoom, the point of it kept in sight in percent, and how far it is darkened.
+/// zoom, and the point of it kept in sight in percent.
 pub struct Backdrop {
    pub shape: Option<f32>,
    pub zoom:  f32,
    pub at:    [f32; 2],
-   pub shade: f32,
 }
 
 /// The picture at `source` covering the box it is the first child of, like
@@ -2365,11 +2364,6 @@ pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> 
       s.lengths(&s.at.inset, gpui_px(0.0));
    };
    let mut image = image_sized(source, W_FULL, W_FULL, 0, true)?;
-   let mut shade = raw_div()?;
-   style_div(&mut shade, |s| {
-      fill(s);
-      s.solid_background([0.0, 0.0, 0.0, backdrop.shade]);
-   });
    let mut holder = raw_div()?;
    style_div(&mut holder, |s| {
       fill(s);
@@ -2407,7 +2401,6 @@ pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> 
    push_any(&mut pulled, &mut image);
    push_any(&mut sized, &mut div_any(pulled)?);
    push_any(&mut holder, &mut div_any(sized)?);
-   push_any(&mut holder, &mut div_any(shade)?);
    div_any(holder)
 }
 
