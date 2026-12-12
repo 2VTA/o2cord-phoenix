@@ -232,9 +232,6 @@ struct BaseSnapshot {
    /// Discord's original `Option<GradientTheme>` discriminant byte so clearing
    /// a Sunbird theme restores Nitro gradients cleanly.
    orig_gradient_tag:      u8,
-   /// Discord's original static (`tag == 0`) `SemanticColors` pointer when the
-   /// base theme was static, restored on clear so Discord's own pointer is back.
-   orig_static_colors_ptr: Option<usize>,
 }
 
 struct ThemeState {
@@ -965,6 +962,8 @@ pub fn set_theme_settings(file: &str, picked: Picked) -> Result<(), String> {
       Ok(())
    };
    persist()?;
+   // o2cord: what [`crate::o2crt`] draws follows settings that change no color.
+   crate::modal::force_redraw();
    shown
 }
 
@@ -1405,8 +1404,7 @@ fn flush_pending_inner(hooks: &Hooks, app: *mut c_void) {
          make_patched_theme(hooks, &mut state, &base_raw, &colors)
       } else {
          let orig_grad = base.orig_gradient_tag;
-         let orig_static = base.orig_static_colors_ptr;
-         make_restored_theme(hooks, &mut state, &base_raw, &colors, orig_grad, orig_static)
+         make_restored_theme(hooks, &base_raw, orig_grad)
       };
       refresh_palette_cache(hooks, &colors);
       state.flushed_radius_bits = radius_bits;
@@ -1594,9 +1592,6 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
    let snapshot_raw = snapshot_base_raw(hooks, incoming_slice);
    let incoming_mode = detect_mode(hooks, &incoming_colors);
    let incoming_grad = incoming_slice[hooks.layout.gradient_tag];
-   let incoming_static_ptr = (read_u64(incoming_slice, hooks.layout.colors_ref) == 0)
-      .then(|| read_usize(incoming_slice, hooks.layout.colors_ref + 8))
-      .filter(|&ptr| ptr != 0);
 
    let (old_base, patched, switched) = {
       let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1615,6 +1610,12 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
             write_u64(prev.raw.as_bytes_mut(), pf, u64::MAX);
             write_usize(prev.raw.as_bytes_mut(), pf + 8, 0);
          }
+         // Discord's own colors reference moves over the same way: the clone
+         // it sends back points at ours.
+         let at = hooks.layout.colors_ref;
+         snapshot_raw.as_bytes_mut()[at..at + 16].copy_from_slice(&prev.raw.as_bytes()[at..at + 16]);
+         write_u64(prev.raw.as_bytes_mut(), at, 0);
+         write_usize(prev.raw.as_bytes_mut(), at + 8, hooks.dummy_colors_ptr());
          let prev_raw = std::mem::replace(&mut prev.raw, snapshot_raw);
          Some(prev_raw)
       } else {
@@ -1625,7 +1626,6 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
                colors:                 incoming_colors,
                base_mode:              incoming_mode,
                orig_gradient_tag:      incoming_grad,
-               orig_static_colors_ptr: incoming_static_ptr,
             })
             .map(|b| b.raw)
       };
@@ -1634,21 +1634,13 @@ fn handle_set_global(hooks: &Hooks, app: *mut c_void, incoming: *mut u8, consume
       let base_mode = base.base_mode;
       let base_raw = base.raw.clone();
       let orig_grad = base.orig_gradient_tag;
-      let orig_static = base.orig_static_colors_ptr;
       let (colors, mode, hits, radius) =
          build_active_colors(hooks, &base.colors, base_mode, state.active_spec.as_ref());
       sync_radius_scale(radius);
       let patched = if hits > 0 {
          Some(make_patched_theme(hooks, &mut state, &base_raw, &colors))
       } else if own_ptr {
-         Some(make_restored_theme(
-            hooks,
-            &mut state,
-            &base_raw,
-            &colors,
-            orig_grad,
-            orig_static,
-         ))
+         Some(make_restored_theme(hooks, &base_raw, orig_grad))
       } else {
          None
       };
@@ -1731,18 +1723,16 @@ fn detect_mode(hooks: &Hooks, base_colors: &AlignedBuf) -> ThemeMode {
 }
 
 /// Builds a self-contained `BaseSnapshot` byte buffer from `incoming`:
-/// increments `ThemeRef` and `pre_filter` `Arc` strong counts when present,
-/// points `colors_ref` at `dummy_colors`, and clears `gradient_tag` to
-/// `gradient_none`. `pre_filter` is kept intact so clearing a theme restores it.
+/// increments the `ThemeRef`, `colors_ref` and `pre_filter` `Arc` strong counts
+/// when present, and clears `gradient_tag` to `gradient_none`. Both color
+/// references are kept intact so clearing a theme gives Discord's own back.
 fn snapshot_base_raw(hooks: &Hooks, incoming: &[u8]) -> AlignedBuf {
    let mut raw = AlignedBuf::from_bytes(incoming);
    bump_theme_ref_arc(hooks, raw.as_bytes());
-   bump_pre_filter_arc(hooks, raw.as_bytes());
+   bump_colors_arc(hooks, raw.as_bytes(), hooks.layout.colors_ref);
+   bump_colors_arc(hooks, raw.as_bytes(), hooks.layout.pre_filter);
 
-   let dummy_ptr = hooks.dummy_colors_ptr();
    let bytes = raw.as_bytes_mut();
-   write_u64(bytes, hooks.layout.colors_ref, 0);
-   write_usize(bytes, hooks.layout.colors_ref + 8, dummy_ptr);
    bytes[hooks.layout.gradient_tag] = hooks.layout.gradient_none;
    raw
 }
@@ -1767,10 +1757,11 @@ fn bump_theme_ref_arc(hooks: &Hooks, raw: &[u8]) {
    }
 }
 
-fn bump_pre_filter_arc(hooks: &Hooks, raw: &[u8]) {
-   let tag = read_u64(raw, hooks.layout.pre_filter);
+/// Counts one more owner of the `SemanticColorsRef` at `at`.
+fn bump_colors_arc(_hooks: &Hooks, raw: &[u8], at: usize) {
+   let tag = read_u64(raw, at);
    if tag == 1 || tag == 2 {
-      let ptr = read_usize(raw, hooks.layout.pre_filter + 8);
+      let ptr = read_usize(raw, at + 8);
       if ptr != 0 {
          // SAFETY: tag 1/2 `SemanticColorsRef` holds a live `ArcInner` whose
          // first word is the `AtomicUsize` strong count.
@@ -1799,24 +1790,14 @@ fn make_patched_theme(
    patched
 }
 
-/// Clones `base_raw` and restores Discord's original `pre_filter`, Nitro
-/// gradient tag, and static `SemanticColors` pointer (when static).
-fn make_restored_theme(
-   hooks: &Hooks,
-   state: &mut ThemeState,
-   base_raw: &AlignedBuf,
-   colors: &AlignedBuf,
-   orig_gradient_tag: u8,
-   orig_static_colors_ptr: Option<usize>,
-) -> AlignedBuf {
+/// Clones `base_raw`, which holds Discord's own color references, with their
+/// counts and its Nitro gradient back. A copy of the colors is not enough:
+/// Discord then draws the status dots grey.
+fn make_restored_theme(hooks: &Hooks, base_raw: &AlignedBuf, orig_gradient_tag: u8) -> AlignedBuf {
    let mut restored = clone_base_raw(hooks, base_raw);
-   bump_pre_filter_arc(hooks, restored.as_bytes());
-   let colors_ptr = orig_static_colors_ptr
-      .unwrap_or_else(|| publish_color_table(state, colors) as usize);
-   let bytes = restored.as_bytes_mut();
-   write_u64(bytes, hooks.layout.colors_ref, 0);
-   write_usize(bytes, hooks.layout.colors_ref + 8, colors_ptr);
-   bytes[hooks.layout.gradient_tag] = orig_gradient_tag;
+   bump_colors_arc(hooks, restored.as_bytes(), hooks.layout.colors_ref);
+   bump_colors_arc(hooks, restored.as_bytes(), hooks.layout.pre_filter);
+   restored.as_bytes_mut()[hooks.layout.gradient_tag] = orig_gradient_tag;
    restored
 }
 

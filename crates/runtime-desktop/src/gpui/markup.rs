@@ -345,7 +345,7 @@ impl Painter<'_> {
                      .url(if jumbo { 96 } else { 48 })
                      .filter(|_| !matches!(spoiler, Some((_, false))))
                      .and_then(|url| {
-                        super::image_sized(&url, self.size(px), self.size(px), super::gpui_px(0.0), false, None)
+                        super::image_sized(&url, self.size(px), self.size(px), super::gpui_px(0.0), 1, None)
                      });
                   match shown {
                      Some(mut image) => {

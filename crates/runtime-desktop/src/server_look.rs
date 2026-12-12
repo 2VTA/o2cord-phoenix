@@ -332,7 +332,8 @@ unsafe extern "C" fn detour(
       .read()
       .unwrap_or_else(PoisonError::into_inner)
       .clone();
-   if let Some(picture) = shown
+   let crt = panic::catch_unwind(crate::o2crt::wanted).unwrap_or(false);
+   if (shown.is_some() || crt)
       && !out.is_null()
       && cx != 0
    {
@@ -342,7 +343,14 @@ unsafe extern "C" fn detour(
          let app = unsafe { ptr::with_exposed_provenance::<usize>(cx).read() };
          gpui::with_app(ptr::with_exposed_provenance_mut(app), || {
             // SAFETY: the original wrote its element to `out`.
-            unsafe { behind(out, &picture) }
+            unsafe {
+               if let Some(picture) = &shown {
+                  let _ = behind(out, picture);
+               }
+               if crt {
+                  let _ = crate::o2crt::over(out);
+               }
+            }
          });
       }));
    }

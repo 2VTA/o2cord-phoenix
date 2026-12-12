@@ -223,7 +223,17 @@ impl ThemeSpec {
 
       let resolved_vars = resolve_all_vars(&raw);
       let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
-      let tokens = build_token_map(&resolved_vars, mode);
+      let mut tokens = build_token_map(&resolved_vars, mode);
+      // o2cord: a `@param brightness` is a percent of the theme's colors.
+      if let Some(bright) = resolved_vars
+         .get("--param-brightness")
+         .and_then(|value| value.parse::<f32>().ok())
+      {
+         let scale = |channel: u8| (f32::from(channel) * bright / 100.0).clamp(0.0, 255.0) as u8;
+         for color in tokens.values_mut() {
+            (color.r, color.g, color.b) = (scale(color.r), scale(color.g), scale(color.b));
+         }
+      }
       ResolvedPalette {
          mode,
          tokens,
