@@ -1078,6 +1078,10 @@ declare namespace Phoenix {
     profileBackground(
       primary: number, secondary: number, url: string, zoom: number, x: number, y: number
     ): void;
+    /// Shows a status the way games do: `application` is the id it is for, `account` the user id
+    /// of the account (empty: the first one signed in) and `activity` the JSON that Discord's
+    /// `SET_ACTIVITY` takes. An empty `application` takes it away. Windows only. o2cord only.
+    presence?(application: string, account: string, activity: string): void;
     /// Plays the sound file at `url` while the profile whose `theme_colors` are exactly `primary`
     /// and `secondary` is open: `length` seconds (30 at most) from `start`, `volume` 0 to 1. An
     /// empty `url` takes it back. Windows only. o2cord only.
