@@ -112,6 +112,7 @@ pub fn release(owner: &Owner) {
 /// The plugins that show themes. `appearance` is in every plugin's world, so
 /// imports can't single them out: font-changer imports it for fonts, and
 /// shader-background imports none of it and reads `themes.json` itself.
+#[cfg(test)]
 const THEME_PLUGINS: [&str; 2] = ["desktop-themes", "shader-background"];
 
 /// Whether the Themes tab shows, which it does while a theme plugin is on.
@@ -119,6 +120,7 @@ pub fn themes_shown() -> bool {
    mana_theme::saved_shown()
 }
 
+#[cfg(test)]
 fn any_theme_plugin<'a>(plugins: impl IntoIterator<Item = (&'a str, bool)>) -> bool {
    plugins
       .into_iter()
@@ -135,11 +137,8 @@ const fn saved_showing(theme: Option<&Owner>) -> bool {
 /// a theme plugin is on, so a theme never stays with no switch to take it
 /// off. Runs at start and whenever a plugin is switched, installed or removed.
 pub fn follow_theme_plugins() {
-   let themed = any_theme_plugin(
-      phoenix_runtime::plugins()
-         .iter()
-         .map(|plugin| (plugin.name.as_str(), plugin.state.is_on())),
-   );
+   // o2cord: themes are part of o2cord, so no plugin has to be on for them.
+   let themed = true;
    if !mana_theme::show_saved(themed) {
       return;
    }

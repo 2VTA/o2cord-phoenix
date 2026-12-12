@@ -418,17 +418,16 @@ impl Tab {
          Self::Plugins => "Plugins",
          Self::Themes => "Themes",
          Self::Catalog => "Plugin Catalog",
-         Self::Updater => "Updater",
+         Self::Updater => "Updates",
       }
    }
 
    /// Whether the tab is listed: Themes only while a theme plugin is on.
    pub(crate) fn shown(self) -> bool {
       match self {
-         // o2cord: both pages belong to Sunbird's servers, which are never asked.
-         Self::Catalog | Self::Updater => false,
-         Self::Themes => crate::looks::themes_shown(),
-         Self::General | Self::Plugins => true,
+         // o2cord: the catalog belongs to Sunbird's servers, which are never asked.
+         Self::Catalog => false,
+         Self::General | Self::Plugins | Self::Themes | Self::Updater => true,
       }
    }
 
@@ -538,6 +537,9 @@ enum Action {
    ApplyUpdates,
    RestartSunbird,
    RestartWithoutPlugins,
+   O2CheckUpdate,
+   O2InstallUpdate,
+   O2Restart,
    #[cfg(any(windows, target_os = "linux"))]
    DiscordUpdate(DiscordStep),
    RefreshCatalog,
@@ -739,6 +741,13 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ChannelStep(ChannelStep::Download) => crate::channel_gate::download(),
          Action::ChannelStep(ChannelStep::Cancel) => crate::channel_gate::cancel(),
          Action::CheckUpdates => update::check_now(),
+         Action::O2CheckUpdate => crate::o2update::check(false),
+         Action::O2InstallUpdate => crate::o2update::install(),
+         Action::O2Restart => {
+            if let Err(err) = crate::o2update::restart() {
+               phoenix_ui_desktop::toast(&format!("Couldn't restart Discord: {err}"));
+            }
+         },
          Action::ApplyUpdates => update::apply(),
          Action::RestartSunbird => crate::restart_after_update(),
          // Restarting exits the process, so it runs off Discord's UI thread.

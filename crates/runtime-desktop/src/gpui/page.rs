@@ -73,7 +73,7 @@ pub(super) fn render(
       },
       Tab::Themes => themes::render_tab(b, column),
       Tab::General => general::render_tab(b, column),
-      Tab::Updater => b.push_div(column, general::updater_card(b)),
+      Tab::Updater => b.push_div(column, general::o2_updates_card(b)),
    };
 
    page = b.push_div(page, column);

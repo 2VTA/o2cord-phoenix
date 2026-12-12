@@ -125,6 +125,11 @@ fn write_streak(streak: u32) {
    }
 }
 
+/// o2cord: a restart the user asked for must not count as a bad session.
+pub fn settle() {
+   write_streak(0);
+}
+
 /// A process that exits on its own ended well, however early.
 extern "C" fn clean_exit() {
    write_streak(0);

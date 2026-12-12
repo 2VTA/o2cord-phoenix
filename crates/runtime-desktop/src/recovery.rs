@@ -137,10 +137,16 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 pub fn restart() -> Result<(), String> {
+   // o2cord: its own launcher, not Sunbird's.
+   #[cfg(windows)]
+   return crate::o2update::restart();
+   #[cfg(not(windows))]
+   {
    let launcher = phoenix_ui_desktop::launcher().ok_or("the o2cord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
+   }
 }
 
 #[cfg(windows)]

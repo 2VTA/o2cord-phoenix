@@ -65,6 +65,8 @@ mod message;
 mod message_fade;
 mod modal;
 mod no_tracking;
+mod o2themes;
+mod o2update;
 mod notices;
 mod observers;
 mod onboarding;
@@ -1211,7 +1213,10 @@ impl Platform for Desktop {
    fn started(&self, _first_run: bool, _plugins: &[String]) {
       // The start thread usually gets here before Discord's first frame, so a
       // hidden saved theme doesn't flash.
+      o2themes::write();
       looks::follow_theme_plugins();
+      o2update::sweep();
+      o2update::check(true);
       let Some(state) = phoenix_runtime::state() else {
          return;
       };

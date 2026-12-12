@@ -43,6 +43,59 @@ pub(super) fn render_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    root
 }
 
+/// o2cord: the Updates page.
+pub(super) fn o2_updates_card(b: &Builder) -> RawDiv {
+   use crate::o2update::{
+      BUILD,
+      Status,
+   };
+   let now = format!("This is build {BUILD}.");
+   let (title, button, variant, action) = match crate::o2update::status() {
+      Status::Idle => (now, "Check for updates", BtnVariant::Primary, Action::O2CheckUpdate),
+      Status::Checking => {
+         ("Checking...".to_owned(), "Working...", BtnVariant::Secondary, Action::O2CheckUpdate)
+      },
+      Status::Current => {
+         (format!("{now} It is the newest one."), "Check again", BtnVariant::Secondary, Action::O2CheckUpdate)
+      },
+      Status::Available(release) => {
+         (
+            format!("Build {} is out. {}", release.build, release.notes),
+            "Update now",
+            BtnVariant::Primary,
+            Action::O2InstallUpdate,
+         )
+      },
+      Status::Installing => {
+         ("Downloading and checking...".to_owned(), "Working...", BtnVariant::Secondary, Action::O2CheckUpdate)
+      },
+      Status::Ready(build) => {
+         (
+            format!("Build {build} is installed. Restart to use it."),
+            "Restart Discord",
+            BtnVariant::Primary,
+            Action::O2Restart,
+         )
+      },
+      Status::Failed(why) => (why, "Try again", BtnVariant::Primary, Action::O2CheckUpdate),
+   };
+   let mut card = b.card(12.0, 16.0, 8.0, 0.20);
+   card = b.push_div(
+      card,
+      b.action_row("o2cord-updates", "o2cord Updates", &title, button, variant, BtnSize::Medium, action),
+   );
+   card = b.push_div(card, b.divider());
+   card = b.push_div(
+      card,
+      b.text_block(
+         "Where updates come from",
+         "Only from o2cord's own releases on GitHub. Every file is checked before it is used, \
+          and nothing about your account is sent.",
+      ),
+   );
+   card
+}
+
 /// A muted heading above a card, so a long tab reads as groups.
 fn heading(b: &Builder, mut root: RawDiv, title: &str) -> RawDiv {
    if let Some(label) = b.text_line_weighted(title, b.theme.muted, 13.0, Some(600.0)) {
