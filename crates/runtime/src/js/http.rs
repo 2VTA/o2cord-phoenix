@@ -2,6 +2,10 @@
 
 use std::sync::Arc;
 
+use base64::{
+   Engine as _,
+   engine::general_purpose::STANDARD,
+};
 use rquickjs::{
    Ctx,
    Exception,
@@ -76,6 +80,16 @@ impl Init {
             .collect::<rquickjs::Result<_>>()?;
       }
       out.set_body(ctx, init.get("body")?)?;
+      // o2cord: the bytes of a file, as `pictureData` gives them.
+      if let Some(data) = init.get::<_, Option<String>>("data")? {
+         let encoded = data
+            .split_once(";base64,")
+            .map_or(data.as_str(), |(_, encoded)| encoded);
+         let bytes = STANDARD.decode(encoded).map_err(|err| {
+            Exception::throw_type(ctx, &format!("data: not base64: {err}"))
+         })?;
+         out.body = Some(bytes);
+      }
       Ok(out)
    }
 
