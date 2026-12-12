@@ -2094,6 +2094,9 @@ declare namespace Phoenix {
     headers?: Record<string, string>;
     /// Anything but a string is sent as JSON.
     body?: string | object;
+    /// o2cord: the bytes to send instead, in base64 or as a `data:` address like the one
+    /// `phoenix.ui.pictureData` gives.
+    data?: string;
   }
 
   interface FetchResponse {
