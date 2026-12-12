@@ -656,7 +656,7 @@ fn setting(key: u32, param: &Param, value: &Value) -> PageNode {
             .map(|option| {
                SelectEntry {
                   value: option.clone(),
-                  label: option.clone(),
+                  label: option.replace('_', " "),
                }
             })
             .collect();
@@ -735,7 +735,11 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
          b,
          "Themes",
          cards,
-         "Import a .theme.css file or link, or put one in the themes folder.",
+         if crate::o2dev::is_dev() {
+            "Import a .theme.css file or link, or put one in the themes folder."
+         } else {
+            "o2cord's themes are added with updates."
+         },
       ),
    )
 }
@@ -753,7 +757,8 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
       row = b.push_div(row, about);
    }
    let mut actions = b.h_row(6.0, false);
-   for (id, label, variant, action) in [
+   // o2cord: adding files is the developer's; others pick among o2cord's.
+   for (id, label, variant, action) in if crate::o2dev::is_dev() { &[
       (
          "sunbird-theme-import-file",
          "+ File",
@@ -772,8 +777,11 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
          BtnVariant::Secondary,
          Action::OpenThemesFolder,
       ),
-   ] {
-      actions = b.push_button(actions, id, label, variant, BtnSize::Small, action);
+   ][..]
+   } else {
+      &[]
+   } {
+      actions = b.push_button(actions, id, label, *variant, BtnSize::Small, action.clone());
    }
    row = b.push_div(row, actions);
    bar = b.push_div(bar, row);
