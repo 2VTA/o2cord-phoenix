@@ -64,6 +64,7 @@ pub mod menu;
 pub mod pending;
 #[cfg(desktop_locators)]
 pub mod profile_roles;
+pub mod profile_theme;
 #[cfg(desktop_locators)]
 pub mod rail;
 #[cfg(desktop_locators)]
@@ -1114,6 +1115,18 @@ pub const LOCATORS: &[Locator] = &[
             hookable(ix, found.wayland)?,
             hookable(ix, found.x11)?
          ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "profile surface",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            Ok("arm64 not supported yet".to_owned())
+         } else {
+            profile_theme::profile_theme(ix).map(|found| format!("{found:x?}"))
+         }
       },
    },
    #[cfg(desktop_locators)]

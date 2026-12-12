@@ -1070,6 +1070,11 @@ declare namespace Phoenix {
     /// A product number (`sku_id`) that Phoenix draws as the picture at `url`, for what it draws by
     /// number alone, like a nameplate. The same `url` always gets the same number. o2cord only.
     pictureNumber(url: string): string;
+    /// Draws the picture at `url` behind the profile whose `theme_colors` are exactly `primary` and
+    /// `secondary`, zoomed by `zoom` around the point `x`%, `y`% of it. o2cord only.
+    profileBackground(
+      primary: number, secondary: number, url: string, zoom: number, x: number, y: number
+    ): void;
     /// Resolves after `ms` milliseconds, at most an hour. QuickJS has no `setTimeout`.
     sleep(ms: number): Promise<void>;
     /// Discord's API through the app's own HTTP client, with the app's session headers. Paths are

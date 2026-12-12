@@ -1093,6 +1093,23 @@ fn api<'js>(
          Ok::<_, rquickjs::Error>(crate::pictures::number(&url).to_string())
       })?,
    )?;
+   let name = plugin.to_owned();
+   api.set(
+      "profileBackground",
+      Function::new(
+         ctx.clone(),
+         move |ctx: Ctx<'js>, primary: u32, secondary: u32, url: String, zoom: f64, x: f64, y: f64| {
+            let url = checked_icon(&ctx, &name, Some(url))?.unwrap_or_default();
+            #[expect(clippy::cast_possible_truncation, reason = "a few digits are enough")]
+            crate::pictures::set_background([primary, secondary], crate::pictures::Background {
+               url,
+               zoom: zoom as f32,
+               at: [x as f32, y as f32],
+            });
+            Ok::<_, rquickjs::Error>(())
+         },
+      )?,
+   )?;
    let owner = plugin.to_owned();
    api.set(
       "sleep",

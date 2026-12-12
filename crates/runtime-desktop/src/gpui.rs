@@ -291,6 +291,16 @@ pub fn fraction(f: f32) -> u64 {
 const CURSOR_POINTING_HAND: u8 = 5;
 /// `Position::Absolute`.
 const POSITION_ABSOLUTE: u8 = 1;
+/// `Overflow::Hidden`.
+const OVERFLOW_HIDDEN: u8 = 2;
+/// How far before `flex_shrink` a style keeps its `aspect_ratio`, with
+/// `flex_grow` between them.
+const ASPECT_RATIO: usize = 16;
+/// `ObjectFit::Contain`, which `img()` starts with, and `ObjectFit::Cover`.
+const OBJECT_FIT_CONTAIN: u8 = 1;
+const OBJECT_FIT_COVER: u8 = 2;
+/// How far before an `Img`'s end its `ObjectFit` sits.
+const IMG_FIT: usize = 0x30;
 
 /// A press on a plain element made clickable by [`Builder::clickable`]. It is
 /// zero-sized, so the action's id plus one rides in its data pointer, which
@@ -2230,6 +2240,8 @@ struct ImgSymbols {
    new:       ImgNew,
    into_any:  ImgIntoAnyFn,
    style_box: usize,
+   /// Where `Img` keeps its `ObjectFit`.
+   fit:       usize,
 }
 
 type RawImg = Scratch<{ layout::IMG_CAP }>;
@@ -2317,6 +2329,7 @@ pub fn locate_img(ix: &crate::located::LazyIndex<'_>) {
       new,
       into_any: unsafe { std::mem::transmute::<usize, ImgIntoAnyFn>(into_any) },
       style_box: found.style_box,
+      fit: found.size - IMG_FIT,
    };
    let _ = IMG.set(symbols);
    log::info!("desktop gpui: resolved Img builders {found:x?}");
@@ -2326,11 +2339,86 @@ pub fn locate_img(ix: &crate::located::LazyIndex<'_>) {
 /// `radius`, as an `AnyElement`. A source that parses as a URL is fetched by
 /// GPUI's HTTP client, anything else is read through Discord's asset loader.
 pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<RawAnyElement> {
-   image_sized(source, gpui_px(width), gpui_px(height), gpui_px(radius))
+   image_sized(
+      source,
+      gpui_px(width),
+      gpui_px(height),
+      gpui_px(radius),
+      false,
+   )
+}
+
+/// How a picture behind a box sits: its width over its height where known, its
+/// zoom, the point of it kept in sight in percent, and how far it is darkened.
+pub struct Backdrop {
+   pub shape: Option<f32>,
+   pub zoom:  f32,
+   pub at:    [f32; 2],
+   pub shade: f32,
+}
+
+/// The picture at `source` covering the box it is the first child of, like
+/// CSS's `background-size: cover` and `background-position`, zoomed.
+pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> {
+   let fill = |s: &Style| {
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.lengths(&s.at.inset, gpui_px(0.0));
+   };
+   let mut image = image_sized(source, W_FULL, W_FULL, 0, true)?;
+   let mut shade = raw_div()?;
+   style_div(&mut shade, |s| {
+      fill(s);
+      s.solid_background([0.0, 0.0, 0.0, backdrop.shade]);
+   });
+   let mut holder = raw_div()?;
+   style_div(&mut holder, |s| {
+      fill(s);
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+   });
+   // A box of the picture's own shape, as big as covering takes, pushed `at`%
+   // of the holder along and pulled back by as much of itself.
+   let [x, y] = backdrop.at.map(|at| at.clamp(0.0, 100.0) / 100.0);
+   let mut sized = raw_div()?;
+   style_div(&mut sized, |s| {
+      let Some(shape) = backdrop.shape else {
+         fill(s);
+         return;
+      };
+      let [top, _, _, left] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(top, fraction(y));
+      s.length(left, fraction(x));
+      s.length(s.at.size[1], fraction(backdrop.zoom));
+      s.length(s.at.min_size[0], fraction(backdrop.zoom));
+      s.float(s.at.flex_shrink - ASPECT_RATIO, shape);
+   });
+   let mut pulled = raw_div()?;
+   style_div(&mut pulled, |s| {
+      fill(s);
+      if backdrop.shape.is_some() {
+         let [top, right, bottom, left] = s.at.inset;
+         s.length(top, fraction(-y));
+         s.length(bottom, fraction(y));
+         s.length(left, fraction(-x));
+         s.length(right, fraction(x));
+      }
+   });
+   push_any(&mut pulled, &mut image);
+   push_any(&mut sized, &mut div_any(pulled)?);
+   push_any(&mut holder, &mut div_any(sized)?);
+   push_any(&mut holder, &mut div_any(shade)?);
+   div_any(holder)
 }
 
 /// [`image_any`] taking encoded [`gpui_px`] or [`gpui_rems`] lengths.
-fn image_sized(source: &str, width: u64, height: u64, radius: u64) -> Option<RawAnyElement> {
+fn image_sized(
+   source: &str,
+   width: u64,
+   height: u64,
+   radius: u64,
+   cover: bool,
+) -> Option<RawAnyElement> {
    let sym = SYMBOLS.get()?;
    let img = IMG.get()?;
    let mut built = RawImg::zeroed();
@@ -2347,6 +2435,16 @@ fn image_sized(source: &str, width: u64, height: u64, radius: u64) -> Option<Raw
          unsafe { new(&raw mut built, source.as_ptr(), source.len(), app) }
       },
    };
+   if cover {
+      // SAFETY: inside the `Img`, whose size the locator decoded: its fit, then
+      // whether it is drawn gray. Anything else there is left alone.
+      unsafe {
+         let fit = built.as_mut_ptr().cast::<u8>().add(img.fit);
+         if fit.cast::<[u8; 2]>().read() == [OBJECT_FIT_CONTAIN, 0] {
+            fit.write(OBJECT_FIT_COVER);
+         }
+      }
+   }
    // SAFETY: the `Img`'s boxed `StyleRefinement`, at the offset decoded from
    // `Img` style setters, which the locator bounds by the `Img`'s size and
    // `locate_img` by `IMG_CAP`.
@@ -2453,7 +2551,7 @@ fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Opti
             let image = icon
                .uri
                .as_deref()
-               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius));
+               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius, false));
             let mut element = image.unwrap_or_else(|| {
                if icon.frames.len() > 1 {
                   DREW_ANIMATED.set(true);
