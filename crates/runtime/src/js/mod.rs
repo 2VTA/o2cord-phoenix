@@ -1117,6 +1117,24 @@ fn api<'js>(
          },
       )?,
    )?;
+   let name = plugin.to_owned();
+   api.set(
+      "profileSong",
+      Function::new(
+         ctx.clone(),
+         move |ctx: Ctx<'js>, primary: u32, secondary: u32, url: String, start: f64, length: f64, volume: f64| {
+            let url = checked_icon(&ctx, &name, (!url.is_empty()).then_some(url))?;
+            let seconds = |value: f64, most: f64| if value.is_finite() { value.clamp(0.0, most) } else { 0.0 };
+            crate::pictures::set_song([primary, secondary], url.map(|url| crate::pictures::Song {
+               url,
+               start: seconds(start, 3600.0),
+               length: seconds(length, 30.0),
+               volume: seconds(volume, 1.0),
+            }));
+            Ok::<_, rquickjs::Error>(())
+         },
+      )?,
+   )?;
    let owner = plugin.to_owned();
    api.set(
       "sleep",

@@ -39,6 +39,7 @@ pub enum Target {
    ServerRail,
    ServerTooltip(u64),
    View(usize),
+   Profile,
    Settings,
    Overlays,
 }
