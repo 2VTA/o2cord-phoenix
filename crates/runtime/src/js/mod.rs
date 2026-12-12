@@ -1093,6 +1093,30 @@ fn api<'js>(
          Ok::<_, rquickjs::Error>(crate::pictures::number(&url).to_string())
       })?,
    )?;
+   let name = plugin.to_owned();
+   api.set(
+      "tileBackground",
+      Function::new(
+         ctx.clone(),
+         // (`Option` too: a plugin that passes `undefined` for the server means none)
+         move |ctx: Ctx<'js>, user: String, url: String, server: Opt<Option<String>>| {
+            let url = if url.is_empty() {
+               url
+            } else {
+               checked_icon(&ctx, &name, Some(url))?.unwrap_or_default()
+            };
+            let server = server.0.flatten().and_then(|server| server.parse().ok()).unwrap_or(0);
+            if let Ok(user) = user.parse() {
+               crate::pictures::set_tile(user, server, url);
+            }
+            Ok::<_, rquickjs::Error>(())
+         },
+      )?,
+   )?;
+   api.set(
+      "openServer",
+      Function::new(ctx.clone(), || crate::pictures::server().to_string())?,
+   )?;
    api.set(
       "nameplateOpacity",
       Function::new(ctx.clone(), |opacity: f64| {

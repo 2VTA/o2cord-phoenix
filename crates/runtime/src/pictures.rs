@@ -83,6 +83,32 @@ pub fn server() -> u64 {
    SERVER.load(Ordering::Relaxed)
 }
 
+/// Pictures behind somebody's tile in a call, by who and the server it is for,
+/// 0 for everywhere.
+static TILES: LazyLock<RwLock<HashMap<(u64, u64), String>>> = LazyLock::new(RwLock::default);
+
+/// Gives `user`'s call tile the picture at `url` in `server`, or takes it away
+/// with an empty one.
+pub fn set_tile(user: u64, server: u64, url: String) {
+   if let Ok(mut tiles) = TILES.write() {
+      if url.is_empty() {
+         tiles.remove(&(user, server));
+      } else {
+         tiles.insert((user, server), url);
+      }
+   }
+}
+
+/// The picture behind `user`'s call tile while the open server is shown.
+#[must_use]
+pub fn tile(user: u64) -> Option<String> {
+   let tiles = TILES.read().ok()?;
+   tiles
+      .get(&(user, server()))
+      .or_else(|| tiles.get(&(user, 0)))
+      .cloned()
+}
+
 /// Gives the profile drawn in exactly these two colors a picture: while
 /// `server` is open, or everywhere else with 0.
 pub fn set_background(colors: [u32; 2], server: u64, background: Background) {

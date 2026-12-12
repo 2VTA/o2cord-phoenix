@@ -2352,12 +2352,35 @@ pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<R
       gpui_px(height),
       gpui_px(radius),
       false,
+      None,
    )
 }
 
 /// [`image_any`] filling its box, cut to its shape, in encoded lengths.
 pub fn cover_any(source: &str, width: u64, height: u64, radius: u64) -> Option<RawAnyElement> {
-   image_sized(source, width, height, radius, true)
+   image_sized(source, width, height, radius, true, None)
+}
+
+/// The picture at `source` filling a whole tile, corners rounded by `radius`
+/// pixels, to go first in the tile's box.
+pub fn tile_picture(source: &str, radius: f32) -> Option<RawAnyElement> {
+   let mut holder = raw_div()?;
+   style_div(&mut holder, |s| {
+      fill(s);
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+   });
+   let name = intern_str(&format!("o2cord-tile:{source}"));
+   let mut image = image_sized(
+      source,
+      W_FULL,
+      W_FULL,
+      gpui_px(radius.clamp(0.0, 32.0)),
+      true,
+      Some(name),
+   )?;
+   push_any(&mut holder, &mut image);
+   div_any(holder)
 }
 
 /// How a [`Backdrop`] sits in its box.
@@ -2399,7 +2422,9 @@ pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> 
       s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
-   let mut image = image_sized(source, W_FULL, W_FULL, 0, true)?;
+   // A name of its own, so a GIF behind a profile or a server moves.
+   let name = intern_str(&format!("o2cord-picture:{source}"));
+   let mut image = image_sized(source, W_FULL, W_FULL, 0, true, Some(name))?;
    let at = backdrop.at.map(|at| at.clamp(0.0, 100.0) / 100.0);
    let mut placed = match (backdrop.shape, backdrop.place) {
       (None, _) => {
@@ -2510,6 +2535,78 @@ fn shaped(
    div_any(sized)
 }
 
+/// An `ElementId::Name` of a `&'static str`, as `Div::id` writes it: the
+/// variant, the string's own tag at 8, then its pointer and length.
+const ID_NAME: u8 = 2;
+const STATIC_STR: u8 = 0x18;
+const ID_NONE: u8 = 0xFF;
+
+/// Where an `Interactivity` keeps its `Option<ElementId>`, counted from the box
+/// of its base style, which an `Img` has at a known place. Found once from a
+/// `Div` that was given a name.
+#[cfg(x86_desktop)]
+fn id_from_style() -> Option<isize> {
+   static FOUND: OnceLock<Option<isize>> = OnceLock::new();
+   *FOUND.get_or_init(|| {
+      const PROBE: &str = "o2cord-probe";
+      let sym = SYMBOLS.get()?;
+      let size = sym.layout.div.interactivity_size;
+      let mut plain = raw_div()?;
+      let mut named = raw_div()?;
+      if !crate::modal::set_div_id(&mut named, PROBE) {
+         return None;
+      }
+      let name = intern_str(PROBE).as_ptr() as usize;
+      // SAFETY: two live Divs, each owning an `Interactivity` of `size` bytes.
+      // ponytail: leaks the two Divs, once.
+      unsafe {
+         let boxed = |div: &mut RawDiv| {
+            div.as_mut_ptr()
+               .add(sym.layout.div.interactivity)
+               .cast::<*const u8>()
+               .read_unaligned()
+         };
+         let style = (sym.div_style_mut)(&raw mut plain) as usize;
+         let (plain, named) = (boxed(&mut plain), boxed(&mut named));
+         if plain.is_null() || named.is_null() {
+            return None;
+         }
+         let word = |base: *const u8, at: usize| base.add(at).cast::<usize>().read_unaligned();
+         let style_at = (0..size - 7).step_by(8).find(|&at| word(plain, at) == style)?;
+         let id_at = (0x10..size - 0x18).step_by(8).find(|&at| word(named, at) == name)? - 0x10;
+         (named.add(id_at).read() == ID_NAME
+            && named.add(id_at + 8).read() == STATIC_STR
+            && plain.add(id_at).read() == ID_NONE)
+            .then(|| id_at.cast_signed() - style_at.cast_signed())
+      }
+   })
+}
+
+/// Names the `Img` in `built`: GPUI only moves a picture that has a name, so
+/// without one a GIF stays at its first frame.
+#[cfg(x86_desktop)]
+fn name_img(built: &mut RawImg, style_box: usize, name: &'static str) {
+   let Some(at) = id_from_style().and_then(|from| style_box.checked_add_signed(from)) else {
+      static SAID: std::sync::Once = std::sync::Once::new();
+      SAID.call_once(|| log::warn!("desktop gpui: pictures can't be named, GIFs of ours stay still"));
+      return;
+   };
+   if at + 0x20 > layout::IMG_CAP {
+      return;
+   }
+   // SAFETY: inside the `Img`'s buffer, and only written where its empty id is.
+   unsafe {
+      let id = built.as_mut_ptr().cast::<u8>().add(at);
+      if id.read() != ID_NONE {
+         return;
+      }
+      id.write(ID_NAME);
+      id.add(8).write(STATIC_STR);
+      id.add(0x10).cast::<usize>().write_unaligned(name.as_ptr() as usize);
+      id.add(0x18).cast::<usize>().write_unaligned(name.len());
+   }
+}
+
 /// [`image_any`] taking encoded [`gpui_px`] or [`gpui_rems`] lengths.
 fn image_sized(
    source: &str,
@@ -2517,6 +2614,7 @@ fn image_sized(
    height: u64,
    radius: u64,
    cover: bool,
+   name: Option<&'static str>,
 ) -> Option<RawAnyElement> {
    let sym = SYMBOLS.get()?;
    let img = IMG.get()?;
@@ -2564,6 +2662,12 @@ fn image_sized(
       s.lengths(&s.at.corner_radii, radius);
       s.float(s.at.flex_shrink, 0.0);
    }
+   #[cfg(x86_desktop)]
+   if let Some(name) = name {
+      name_img(&mut built, img.style_box, name);
+   }
+   #[cfg(not(x86_desktop))]
+   let _ = name;
    let mut any = MaybeUninit::<RawAnyElement>::uninit();
    // SAFETY: moves the `Img` into a 32-byte `AnyElement`.
    unsafe {
@@ -2650,7 +2754,7 @@ fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Opti
             let image = icon
                .uri
                .as_deref()
-               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius, false));
+               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius, false, None));
             let mut element = image.unwrap_or_else(|| {
                if icon.frames.len() > 1 {
                   DREW_ANIMATED.set(true);
