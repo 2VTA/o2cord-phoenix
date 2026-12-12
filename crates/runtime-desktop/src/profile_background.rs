@@ -35,8 +35,6 @@ type RenderFn = unsafe extern "C" fn(*mut RawAnyElement, *mut u8, usize, usize) 
 const CONTENT: usize = 0x00;
 const COLORS: usize = 0x60;
 
-/// How far the picture is darkened, for the text on it to be readable.
-const SHADE: f32 = 0.2;
 
 static ORIGINAL: OnceLock<RenderFn> = OnceLock::new();
 
@@ -93,7 +91,6 @@ unsafe fn draw(surface: *mut u8, cx: usize) {
          shape: phoenix_runtime::pictures::shape(&found.url),
          zoom:  found.zoom,
          at:    found.at,
-         shade: SHADE,
       })
    });
    let Some(picture) = picture else { return };

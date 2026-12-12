@@ -1070,6 +1070,9 @@ declare namespace Phoenix {
     /// A product number (`sku_id`) that Phoenix draws as the picture at `url`, for what it draws by
     /// number alone, like a nameplate. The same `url` always gets the same number. o2cord only.
     pictureNumber(url: string): string;
+    /// Draws every nameplate at least this opaque, 0 to 1, where Discord draws them at 0.4 to 0.6
+    /// until they are pointed at. 0 leaves it to Discord. o2cord only.
+    nameplateOpacity(opacity: number): void;
     /// Draws the picture at `url` behind the profile whose `theme_colors` are exactly `primary` and
     /// `secondary`, zoomed by `zoom` around the point `x`%, `y`% of it. o2cord only.
     profileBackground(
