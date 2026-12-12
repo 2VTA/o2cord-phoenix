@@ -22,8 +22,23 @@ use crate::gpui::RawDiv;
 type InboxFn = unsafe extern "C" fn(*mut u8, *mut u8, usize) -> *mut u8;
 
 static ORIGINAL: OnceLock<InboxFn> = OnceLock::new();
+/// See [`workspace::mouse_blocking`].
+static BLOCKING: OnceLock<usize> = OnceLock::new();
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   let blocking = crate::located::get("workspace::mouse_blocking", || {
+      let layout = crate::gpui::layout().ok_or("no layout of a box")?;
+      workspace::mouse_blocking(ix, layout.div.interactivity_size)
+   });
+   match blocking {
+      Ok(field) => {
+         let _ = BLOCKING.set(field);
+      },
+      Err(err) => {
+         log::warn!("title buttons: {err}, none are drawn");
+         return;
+      },
+   }
    let hooked =
       crate::located::get("workspace::inbox", || workspace::inbox(ix)).and_then(|inbox| {
          // SAFETY: `inbox` is the bar's `when`, whose arguments the detour
@@ -37,6 +52,15 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    match hooked {
       Ok(inbox) => log::info!("title buttons: hooked the bar @ {inbox:#x}"),
       Err(err) => log::warn!("title buttons: {err}, none are drawn"),
+   }
+}
+
+/// Keeps the mouse over `div` from what is behind it. The bar is what Windows
+/// moves the window by, which would take every press from a button on it.
+pub fn block_mouse(div: &mut RawDiv) {
+   if let (Some(&field), Some(interactivity)) = (BLOCKING.get(), crate::modal::interactivity(div)) {
+      // SAFETY: the box's live `Interactivity`, which has this byte.
+      unsafe { interactivity.add(field).write(1) };
    }
 }
 

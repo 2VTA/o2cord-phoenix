@@ -277,6 +277,7 @@ pub mod buttons {
             let mut cell = tooltipped(cell, button, found, "o2cord-title-tip", TOOLTIP_BELOW);
             push_any(&mut ours, &mut cell);
          } else {
+            crate::title_buttons::block_mouse(&mut cell);
             ours = push_div(ours, cell);
          }
       }
@@ -662,6 +663,9 @@ pub mod buttons {
          let mut div = RawDiv::zeroed();
          ptr::copy_nonoverlapping(at, div.as_mut_ptr(), found.inner_size);
          push_any(&mut div, &mut inner);
+         if placement != TOOLTIP_ABOVE {
+            crate::title_buttons::block_mouse(&mut div);
+         }
          ptr::copy_nonoverlapping(div.as_mut_ptr(), at, found.inner_size);
          built.put(found.tooltip, placement);
          into_any(out.as_mut_ptr(), built.as_mut_ptr());
@@ -755,6 +759,7 @@ pub mod buttons {
                .find(|(button, _)| *button == id)
                .map(|(_, plugin)| plugin.clone());
             if let Some(plugin) = page {
+               log::info!("title buttons: opening {plugin}");
                gpui::open_plugin(&plugin, window.cast_mut(), app.cast());
                return;
             }
