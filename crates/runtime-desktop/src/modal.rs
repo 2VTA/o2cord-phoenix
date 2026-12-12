@@ -2985,6 +2985,8 @@ const OVERFLOW_SCROLL: u8 = 3;
 /// this clears that with a few pixels to spare.
 const SLIDER_BUBBLE_ROOM: f32 = 20.0;
 const POSITION_ABSOLUTE: u8 = 1;
+const POSITION_RELATIVE: u8 = 0;
+const OVERFLOW_HIDDEN: u8 = 2;
 const DISPLAY_FLEX: u8 = 1;
 const ALIGN_CENTER: u8 = 4;
 const ALIGN_START: u8 = 2;
@@ -3095,6 +3097,30 @@ fn image_div(url: &str, width: u32, height: u32) -> Option<RawDiv> {
    let px = |len: u32| f32::from(u16::try_from(len).unwrap_or(u16::MAX));
    let mut image = gpui::image_any(url, px(width), px(height), 0.0)?;
    let mut wrap = gpui::raw_div()?;
+   gpui::push_any(&mut wrap, &mut image).then_some(wrap)
+}
+
+fn pixels(length: impl std::borrow::Borrow<u32>) -> u64 {
+   gpui_px(f32::from(u16::try_from(*length.borrow()).unwrap_or(u16::MAX)))
+}
+
+/// o2cord: see [`PageKind::Picture`].
+fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Option<RawDiv> {
+   let mut image = gpui::cover_any(
+      &crate::own_pictures::drawn(url),
+      W_FULL,
+      W_FULL,
+      pixels(radius),
+   )?;
+   let mut wrap = gpui::raw_div()?;
+   gpui::style_div(&mut wrap, |s| {
+      s.length(s.at.size[0], width.map_or(W_FULL, pixels));
+      s.length(s.at.size[1], pixels(height));
+      s.float(s.at.flex_shrink, 0.0);
+      s.lengths(&s.at.corner_radii, pixels(radius));
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+   });
    gpui::push_any(&mut wrap, &mut image).then_some(wrap)
 }
 
@@ -3727,10 +3753,107 @@ impl Tree<'_> {
          },
          PageKind::Icon(IconSpec::Url(url)) => image_div(url, 20, 20),
          PageKind::Image { url, width, height } => image_div(url, *width, *height),
+         PageKind::Card { .. } => self.card(node),
+         PageKind::Picture {
+            url,
+            width,
+            height,
+            radius,
+         } => picture_div(url, *width, *height, *radius),
+         PageKind::Stack { height } => {
+            let mut stack = gpui::raw_div()?;
+            gpui::style_div(&mut stack, |s| {
+               s.set(s.at.position, POSITION_RELATIVE);
+               s.length(s.at.size[0], W_FULL);
+               s.length(s.at.size[1], pixels(*height));
+            });
+            Some(self.children(stack, node))
+         },
+         #[expect(clippy::cast_precision_loss, reason = "a place in a window")]
+         PageKind::At { left, top } => {
+            let mut place = gpui::raw_div()?;
+            gpui::style_div(&mut place, |s| {
+               let [up, _, _, side] = s.at.inset;
+               s.set(s.at.position, POSITION_ABSOLUTE);
+               s.length(up, gpui_px(*top as f32));
+               s.length(side, gpui_px(*left as f32));
+            });
+            Some(self.children(place, node))
+         },
          PageKind::Select { entries, selected } => self.select(node, entries, selected.as_deref()),
          // Segmented controls, progress bars, radios, checkboxes and badges.
          _ => self.discords(node),
       }
+   }
+
+   /// o2cord: see [`PageKind::Card`].
+   fn card(&self, node: &PageNode) -> Option<RawDiv> {
+      let PageKind::Card {
+         width,
+         height,
+         padding,
+         gap,
+         align,
+         radius,
+         color,
+         row,
+         press,
+         picked,
+      } = &node.kind
+      else {
+         return None;
+      };
+      let pal = crate::mana_theme::sunbird_palette();
+      let mut card = if *row {
+         gpui::h_row(gap.px(), false)?
+      } else {
+         gpui::v_stack(gap.px())?
+      };
+      gpui::style_div(&mut card, |s| {
+         s.length(s.at.size[0], width.map_or(W_FULL, pixels));
+         if width.is_some() {
+            s.float(s.at.flex_shrink, 0.0);
+         }
+         if let Some(height) = height {
+            s.length(s.at.size[1], pixels(*height));
+            s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+            s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+         }
+         s.set(s.at.align_items, align_items(*align));
+         s.lengths(&s.at.padding, pixels(*padding));
+         s.lengths(&s.at.corner_radii, pixels(*radius));
+         if let Some(color) = color {
+            s.solid_background(argb_to_hsla(0xFF00_0000 | color));
+         } else if *press {
+            s.solid_background(crate::mana_theme::color_to_hsla(pal.text, Some(0.05)));
+         }
+         if *press {
+            s.lengths(&s.at.border_widths, gpui_px(2.0));
+            s.hsla(
+               s.at.border_color,
+               if *picked {
+                  crate::mana_theme::color_to_hsla(pal.accent, Some(1.0))
+               } else {
+                  [0.0; 4]
+               },
+            );
+         }
+      });
+      if *press {
+         let on_event = Arc::clone(self.on_event);
+         let key = node.key;
+         let action = register_modal_action(ModalAction::PageButton(Arc::new(move || {
+            on_event(PageEvent::Pressed(key));
+         })));
+         gpui::hover_background(
+            &mut card,
+            &self.id(node),
+            crate::mana_theme::color_to_hsla(pal.text, Some(0.12)),
+         );
+         gpui::pointing(&mut card);
+         listen_mouse_down(&mut card, (action + 1) as *mut u8, &MODAL_PRESS_VTBL);
+      }
+      Some(self.children(card, node))
    }
 
    /// A control only Discord's own component draws, which the runtime only

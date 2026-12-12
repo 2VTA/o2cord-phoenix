@@ -128,6 +128,13 @@ pub fn shape(url: &str) -> Option<f32> {
    None
 }
 
+/// Width over height of the picture in `file`.
+#[must_use]
+#[expect(clippy::cast_precision_loss, reason = "sizes of pictures are small")]
+pub fn shape_in(file: &[u8]) -> Option<f32> {
+   size_in(file).map(|[width, height]| width as f32 / height as f32)
+}
+
 /// The width and height a PNG, GIF, WebP or JPEG file starts with.
 fn size_in(file: &[u8]) -> Option<[u32; 2]> {
    let big = |at: usize| Some(u32::from(u16::from_be_bytes(file.get(at..at + 2)?.try_into().ok()?)));

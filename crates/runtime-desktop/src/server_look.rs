@@ -224,9 +224,9 @@ fn say(title: &str, body: Option<String>) {
    });
 }
 
-/// Takes away the picture the open server has from this PC.
-pub fn forget() {
-   match pictures::server() {
+/// Takes away the picture `server`, or the open one, has from this PC.
+pub fn forget(server: Option<u64>) {
+   match server.unwrap_or_else(pictures::server) {
       0 => say("Open a server first", None),
       server => match keep(server, None) {
          Ok(()) => say("This server's picture is gone", None),
@@ -235,12 +235,12 @@ pub fn forget() {
    }
 }
 
-/// Asks for a picture on this PC for the open server, in Windows' own window,
+/// Asks for a picture on this PC for `server`, or the open one, in Windows' own window,
 /// which runs on a thread of its own.
 #[cfg(windows)]
-pub fn choose() {
+pub fn choose(server: Option<u64>) {
    static ASKING: AtomicBool = AtomicBool::new(false);
-   let server = pictures::server();
+   let server = server.unwrap_or_else(pictures::server);
    if server == 0 {
       return say("Open a server first", None);
    }
@@ -248,7 +248,7 @@ pub fn choose() {
       return;
    }
    std::thread::spawn(move || {
-      if let Some(file) = ask() {
+      if let Some(file) = ask("Picture for this server") {
          match keep(server, Some(&file)) {
             Ok(()) => say("This server has its picture", None),
             Err(err) => say("That picture can't be used", Some(err)),
@@ -259,7 +259,7 @@ pub fn choose() {
 }
 
 #[cfg(windows)]
-fn ask() -> Option<PathBuf> {
+pub fn ask(title: &str) -> Option<PathBuf> {
    use std::os::windows::ffi::OsStringExt as _;
 
    use windows::{
@@ -282,7 +282,7 @@ fn ask() -> Option<PathBuf> {
    let kinds = "Pictures\0*.jpg;*.jpeg;*.png;*.gif;*.webp\0\0"
       .encode_utf16()
       .collect::<Vec<_>>();
-   let title = "Picture for this server\0".encode_utf16().collect::<Vec<_>>();
+   let title = title.encode_utf16().chain([0]).collect::<Vec<_>>();
    let mut file = vec![0u16; 1024];
    let mut asked = OPENFILENAMEW {
       lStructSize: u32::try_from(size_of::<OPENFILENAMEW>()).ok()?,

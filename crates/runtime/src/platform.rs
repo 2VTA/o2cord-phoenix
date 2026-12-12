@@ -488,6 +488,38 @@ pub enum PageKind {
       text:  String,
       color: Option<u32>,
    },
+   /// o2cord: a box around its children, one under another or in a `row`,
+   /// outlined when `picked`. Presses report [`PageEvent::Pressed`] when
+   /// `press`.
+   Card {
+      width:   Option<u32>,
+      height:  Option<u32>,
+      padding: u32,
+      gap:     Space,
+      align:   Align,
+      radius:  u32,
+      color:   Option<u32>,
+      row:     bool,
+      press:   bool,
+      picked:  bool,
+   },
+   /// o2cord: a picture filling its box, as wide as its parent without a
+   /// `width`.
+   Picture {
+      url:    String,
+      width:  Option<u32>,
+      height: u32,
+      radius: u32,
+   },
+   /// o2cord: a box whose children lie over each other, each [`Self::At`] its
+   /// own place.
+   Stack {
+      height: u32,
+   },
+   At {
+      left: i32,
+      top:  i32,
+   },
 }
 
 /// A tick under a [`PageKind::Slider`].

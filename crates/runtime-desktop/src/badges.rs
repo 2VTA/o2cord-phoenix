@@ -131,8 +131,10 @@ unsafe fn media_fetch_detour(
          let bytes = unsafe { slice::from_raw_parts(url_ptr, url_len) };
          let url = str::from_utf8(bytes).ok()?;
          let decoded = unwrap_number(url).or_else(|| unwrap_badge_url(url))?;
+         let decoded = crate::own_pictures::served(&decoded).unwrap_or(decoded);
          let asked = url.rsplit_once(['.', '/']).map_or("", |(_, end)| end);
-         log::info!("picture: {decoded} asked as {asked}, up to {max_bytes} bytes");
+         let named = if decoded.starts_with("https") { &decoded } else { "from this PC" };
+         log::info!("picture: {named} asked as {asked}, up to {max_bytes} bytes");
          // The returned future borrows `&str` across `.await` points, so intern
          // it to `'static` lifetime (bounded by distinct badge URLs seen).
          Some(gpui::intern_str(&decoded))

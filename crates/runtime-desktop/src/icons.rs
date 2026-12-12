@@ -128,7 +128,9 @@ unsafe extern "C" fn load_detour(sret: *mut Loaded, path: *const u8, len: usize)
          && let Some(owned) = if path.starts_with(PREFIX) {
             copy_icon(path)
          } else {
-            crate::server_look::asset(path).and_then(|file| copy(&file))
+            crate::server_look::asset(path)
+               .or_else(|| crate::own_pictures::asset(path))
+               .and_then(|file| copy(&file))
          }
       {
          // SAFETY: `sret` is the loader's result slot.

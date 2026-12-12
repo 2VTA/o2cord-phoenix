@@ -674,6 +674,7 @@ impl Host {
          description: manifest.description,
          version:     manifest.version,
          author:      manifest.author,
+         title: None,
          default_off: manifest.enabled == Some(false),
          min_sunbird: manifest.min_sunbird,
          restart:     manifest.restart,

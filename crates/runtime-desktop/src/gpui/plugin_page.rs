@@ -124,7 +124,7 @@ fn page(name: &str) -> Option<PageModalSpec> {
    sections.push(ModalSection::Footer(page_actions(&plugin)));
    if plugin.settings.is_empty() {
       return Some(PageModalSpec {
-         title: plugin.name,
+         title: plugin.header.title.unwrap_or(plugin.name),
          sections,
       });
    }
@@ -139,7 +139,7 @@ fn page(name: &str) -> Option<PageModalSpec> {
       });
    }
    Some(PageModalSpec {
-      title: plugin.name,
+      title: plugin.header.title.unwrap_or(plugin.name),
       sections,
    })
 }

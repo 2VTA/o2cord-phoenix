@@ -1615,6 +1615,38 @@ declare namespace Phoenix {
     | { type: "text"; title?: string; text: string }
     | { type: "buttons"; title?: string; buttons: PageButton[] };
 
+  interface WindowOptions {
+    title: string;
+    subtitle?: string;
+    size?: "small" | "medium" | "large";
+    view: WindowNode;
+    /// Instead of a Close button.
+    footer?: { id: string; label: string; style?: "primary" | "secondary" | "danger" }[];
+    onEvent(id: string, value?: string | boolean): void;
+    onClose?(): void;
+  }
+
+  /// Sizes are in pixels, colors are numbers like 0xff0000, `c` holds what is inside.
+  type WindowNode = { id?: string; c?: WindowNode[] } & (
+    | { t: "row"; gap?: number; align?: WindowAlign; wrap?: boolean }
+    | { t: "col"; gap?: number; align?: WindowAlign }
+    | { t: "text"; text: string; style?: "heading" | "label" | "muted"; color?: number }
+    | { t: "button"; label: string; style?: "primary" | "secondary" | "danger"; disabled?: boolean }
+    | { t: "input"; value?: string; placeholder?: string; multiline?: boolean }
+    | { t: "switch"; label: string; value: boolean }
+    | { t: "select" | "tabs"; options: [value: string, label: string][]; value?: string }
+    | { t: "slider"; min?: number; max?: number; step?: number; value: number }
+    | { t: "scroll"; height?: number; columns?: number }
+    | { t: "divider" }
+    | { t: "picture"; url: string; width?: number; height: number; radius?: number }
+    /// A box, as wide as its parent without a `width`. `press` makes it a button.
+    | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean }
+    /// Its children lie over each other, each an `at`.
+    | { t: "stack"; height: number }
+    | { t: "at"; left: number; top: number }
+  );
+  type WindowAlign = "start" | "center" | "end" | "stretch";
+
   interface PageHandle {
     close(): void;
   }
@@ -1808,9 +1840,28 @@ declare namespace Phoenix {
     /// Gives a server the picture at an `https` address, or takes it back. o2cord only.
     serverPicture?(serverId: string, url?: string): void;
     /// Asks for a picture on this PC for the open server. Windows only. o2cord only.
-    chooseServerPicture?(): void;
+    chooseServerPicture?(serverId?: string): void;
     /// Takes away the picture the open server has from this PC. o2cord only.
-    forgetServerPicture?(): void;
+    forgetServerPicture?(serverId?: string): void;
+    /// o2cord: opens a window of the plugin's own, drawn with Discord's controls. What the user
+    /// does on a node with an `id` goes to `onEvent`: nothing for a press, `true` or `false` for a
+    /// switch, and the text or the picked option for the rest (a slider's number is text too).
+    /// Answer with `update` and a new view. A node keeps its state, like the text typed into it,
+    /// while its `id` stays, so a text box takes a new `value` only under another `id`. Draw long
+    /// lists a part at a time: the whole view is drawn again in every frame.
+    openWindow?(options: WindowOptions): {
+      /// Draws the window anew, and returns whether it is still open.
+      update(options: Omit<WindowOptions, "onEvent" | "onClose">): boolean;
+      close(): void;
+    };
+    /// o2cord: asks for a picture on this PC and keeps a copy of it. Resolves to its address,
+    /// which works wherever the picture of a person, banner or window is, or `null` when nothing
+    /// was picked.
+    choosePicture?(title?: string): Promise<string | null>;
+    /// o2cord: keeps the picture in a `data:` address like `choosePicture` does.
+    keepPicture?(data: string): string | null;
+    /// o2cord: the picture behind an address from this PC, as a `data:` address.
+    pictureData?(address: string): string | null;
     /// Collapses the channel sidebar to the server rail until the returned function runs, the
     /// way Discord's member list toggle hides members. The width the user dragged it to comes
     /// back on restore. Available on Desktop Phoenix builds with a recognized sidebar.

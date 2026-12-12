@@ -69,6 +69,7 @@ mod notices;
 mod observers;
 mod onboarding;
 mod open_server;
+mod own_pictures;
 mod title_buttons;
 mod os;
 mod pending_delete;
