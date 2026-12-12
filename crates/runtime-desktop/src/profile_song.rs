@@ -57,10 +57,12 @@ const FADE_OUT: u32 = 12;
 /// The largest song file, over what Callie takes.
 const LARGEST: usize = 4 * 1024 * 1024;
 
-/// The profile with a song that is open.
+/// The profile with a song that is open. It goes by its song: the small and the
+/// full profile of one person can have different colors, and going from one to
+/// the other is still the same visit.
 struct Open {
-   colors: [u32; 2],
-   drawn:  Instant,
+   url:   String,
+   drawn: Instant,
 }
 
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
@@ -80,24 +82,28 @@ pub unsafe fn drawn(colors: [u32; 2], window: usize, app: usize) {
    }
    let now = Instant::now();
    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-   if let Some(open) = open.as_mut().filter(|open| open.colors == colors) {
+   if let Some(open) = open.as_mut().filter(|open| open.url == song.url) {
       open.drawn = now;
       return;
    }
-   *open = Some(Open { colors, drawn: now });
+   *open = Some(Open {
+      url:   song.url.clone(),
+      drawn: now,
+   });
    drop(open);
    let spawned = thread::Builder::new()
       .name("o2cord profile song".to_owned())
-      .spawn(move || follow(colors, &song));
+      .spawn(move || follow(&song));
    if let Err(err) = spawned {
       log::warn!("profile song: {err}");
    }
 }
 
-/// Whether the profile in `colors` is still the open one, asking it to draw.
-fn still_open(colors: [u32; 2]) -> bool {
+/// Whether the profile with the song at `url` is still the open one, asking it
+/// to draw.
+fn still_open(url: &str) -> bool {
    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-   let Some(current) = open.as_ref().filter(|open| open.colors == colors) else {
+   let Some(current) = open.as_ref().filter(|open| open.url == url) else {
       return false;
    };
    if current.drawn.elapsed() > CLOSED {
@@ -111,7 +117,7 @@ fn still_open(colors: [u32; 2]) -> bool {
 
 /// Plays `song`, then waits for its profile to close, so that only opening the
 /// profile again plays it again.
-fn follow(colors: [u32; 2], song: &Song) {
+fn follow(song: &Song) {
    let player = match start(song) {
       Ok(player) => {
          log::info!("profile song: playing {}", song.url);
@@ -137,7 +143,7 @@ fn follow(colors: [u32; 2], song: &Song) {
          }
          if asked.elapsed() >= ASK {
             asked = Instant::now();
-            if !still_open(colors) {
+            if !still_open(&song.url) {
                break false;
             }
          }
@@ -150,7 +156,7 @@ fn follow(colors: [u32; 2], song: &Song) {
       let _ = player.Close();
       log::info!("profile song: {}", if open { "played to its end" } else { "the profile closed" });
    }
-   while still_open(colors) {
+   while still_open(&song.url) {
       thread::sleep(ASK);
    }
 }

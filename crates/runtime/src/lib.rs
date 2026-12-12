@@ -59,6 +59,8 @@ pub mod markup;
 pub mod native;
 pub mod permissions;
 pub mod pictures;
+#[cfg(windows)]
+pub mod presence;
 mod platform;
 mod plugin_platform;
 pub mod remote;

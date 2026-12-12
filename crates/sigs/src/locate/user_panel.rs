@@ -35,26 +35,46 @@ pub struct UserPanel {
    pub wrapper: usize,
 }
 
-/// The user panel render: the one function naming both the `user-panels` stack
-/// and the `user-panel-avatar`, with one caller (the user panel view), so a
-/// shared helper is never taken.
+/// The user panel render: the one function naming the `user-panels` stack with
+/// one caller (the user panel view), so a shared helper is never taken, and one
+/// call that wraps the stack. Other functions name the stack too in newer
+/// builds, like the one that measures it.
 pub fn user_panels(ix: &Index<'_>) -> Found<UserPanel> {
-   let render = ix.literal(b"user-panels").one("user panel render")?;
-   let callers = render.callers();
-   let count = callers.iter().count();
-   if count != 1 {
-      return Err(format!("user panel render {render:?} has {count} callers, not 1"));
+   let named = ix.literal(b"user-panels");
+   let mut missed = Vec::new();
+   let mut found = Vec::new();
+   for render in named.iter() {
+      let count = render.callers().iter().count();
+      if count != 1 {
+         missed.push(format!("{render:?} has {count} callers, not 1"));
+         continue;
+      }
+      match wrap_call(ix.isa, &render.flat_steps()) {
+         Ok((wrap, target)) => {
+            match render.through_outlined(target) {
+               Some(wrapper) => {
+                  found.push(UserPanel {
+                     render: render.start,
+                     wrap,
+                     wrapper,
+                  });
+               },
+               None => missed.push(format!("{render:?}: the wrap call at {wrap:#x} reaches no function")),
+            }
+         },
+         Err(err) => missed.push(format!("{render:?}: {err}")),
+      }
    }
-   let (wrap, target) = wrap_call(ix.isa, &render.flat_steps())
-      .map_err(|err| format!("user panel render {render:?}: {err}"))?;
-   let wrapper = render
-      .through_outlined(target)
-      .ok_or_else(|| format!("the wrap call at {wrap:#x} reaches no function"))?;
-   Ok(UserPanel {
-      render: render.start,
-      wrap,
-      wrapper,
-   })
+   match found[..] {
+      [panel] => Ok(panel),
+      _ => {
+         Err(format!(
+            "user panel render matched {} times ({})",
+            found.len(),
+            missed.join("; ")
+         ))
+      },
+   }
 }
 
 /// The frame pointer Windows builds address the render's locals from, where
