@@ -37,7 +37,6 @@ mod no_profile_themes;
 mod no_reply_mention;
 mod notification_volume;
 mod no_telemetry;
-mod questify;
 mod quick_delete;
 mod read_all;
 mod reverse_image_search;

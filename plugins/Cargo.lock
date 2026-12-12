@@ -429,13 +429,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "questify"
-version = "0.1.0"
-dependencies = [
- "sunbird-sdk",
-]
-
-[[package]]
 name = "quick-delete"
 version = "1.0.0"
 dependencies = [
