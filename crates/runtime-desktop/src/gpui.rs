@@ -299,6 +299,7 @@ const OVERFLOW_HIDDEN: u8 = 2;
 /// `flex_grow` between them.
 const ASPECT_RATIO: usize = 16;
 /// `ObjectFit::Contain`, which `img()` starts with, and `ObjectFit::Cover`.
+const OBJECT_FIT_FILL: u8 = 0;
 const OBJECT_FIT_CONTAIN: u8 = 1;
 const OBJECT_FIT_COVER: u8 = 2;
 /// How far before an `Img`'s end its `ObjectFit` sits.
@@ -2360,14 +2361,14 @@ pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<R
       gpui_px(width),
       gpui_px(height),
       gpui_px(radius),
-      false,
+      OBJECT_FIT_CONTAIN,
       None,
    )
 }
 
 /// [`image_any`] filling its box, cut to its shape, in encoded lengths.
 pub fn cover_any(source: &str, width: u64, height: u64, radius: u64) -> Option<RawAnyElement> {
-   image_sized(source, width, height, radius, true, None)
+   image_sized(source, width, height, radius, OBJECT_FIT_COVER, None)
 }
 
 /// The picture at `source` filling a whole tile, corners rounded by `radius`
@@ -2385,7 +2386,7 @@ pub fn tile_picture(source: &str, radius: f32) -> Option<RawAnyElement> {
       W_FULL,
       W_FULL,
       gpui_px(radius.clamp(0.0, 32.0)),
-      true,
+      OBJECT_FIT_COVER,
       Some(name),
    )?;
    push_any(&mut holder, &mut image);
@@ -2433,7 +2434,7 @@ pub fn backdrop_any(source: &str, backdrop: &Backdrop) -> Option<RawAnyElement> 
    });
    // A name of its own, so a GIF behind a profile or a server moves.
    let name = intern_str(&format!("o2cord-picture:{source}"));
-   let mut image = image_sized(source, W_FULL, W_FULL, 0, true, Some(name))?;
+   let mut image = image_sized(source, W_FULL, W_FULL, 0, OBJECT_FIT_COVER, Some(name))?;
    let at = backdrop.at.map(|at| at.clamp(0.0, 100.0) / 100.0);
    let mut placed = match (backdrop.shape, backdrop.place) {
       (None, _) => {
@@ -2479,6 +2480,39 @@ pub fn layer(left: f32, color: Option<[f32; 4]>) -> Option<RawDiv> {
       }
    });
    Some(layer)
+}
+
+/// o2cord: a [`layer`] that cuts off what reaches past it.
+pub fn clipped_layer() -> Option<RawDiv> {
+   let mut layer = layer(0.0, None)?;
+   style_div(&mut layer, |s| {
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+   });
+   Some(layer)
+}
+
+/// o2cord: a box `left` and `top` pixels into the one it goes in.
+pub fn placed(left: f32, top: f32) -> Option<RawDiv> {
+   let mut placed = raw_div()?;
+   style_div(&mut placed, |s| {
+      let [up, _, _, side] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(top));
+      s.length(side, gpui_px(left));
+   });
+   Some(placed)
+}
+
+/// o2cord: one line of text.
+pub fn line(text: &str, color: [f32; 4], font_px: f32) -> Option<RawDiv> {
+   Builder::new(SYMBOLS.get()?).zoomed().text_line(text, color, font_px)
+}
+
+/// o2cord: the picture at `source` stretched to `width` by `height`, encoded
+/// lengths like [`W_FULL`].
+pub fn stretched_any(source: &str, width: u64, height: u64) -> Option<RawAnyElement> {
+   image_sized(source, width, height, gpui_px(0.0), OBJECT_FIT_FILL, None)
 }
 
 /// A box as large as the one it goes in, for layers and what goes over them.
@@ -2622,7 +2656,7 @@ fn image_sized(
    width: u64,
    height: u64,
    radius: u64,
-   cover: bool,
+   fit_as: u8,
    name: Option<&'static str>,
 ) -> Option<RawAnyElement> {
    let sym = SYMBOLS.get()?;
@@ -2641,13 +2675,13 @@ fn image_sized(
          unsafe { new(&raw mut built, source.as_ptr(), source.len(), app) }
       },
    };
-   if cover {
+   if fit_as != OBJECT_FIT_CONTAIN {
       // SAFETY: inside the `Img`, whose size the locator decoded: its fit, then
       // whether it is drawn gray. Anything else there is left alone.
       unsafe {
          let fit = built.as_mut_ptr().cast::<u8>().add(img.fit);
          if fit.cast::<[u8; 2]>().read() == [OBJECT_FIT_CONTAIN, 0] {
-            fit.write(OBJECT_FIT_COVER);
+            fit.write(fit_as);
          }
       }
    }
@@ -2763,7 +2797,7 @@ fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Opti
             let image = icon
                .uri
                .as_deref()
-               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius, false, None));
+               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius, OBJECT_FIT_CONTAIN, None));
             let mut element = image.unwrap_or_else(|| {
                if icon.frames.len() > 1 {
                   DREW_ANIMATED.set(true);
