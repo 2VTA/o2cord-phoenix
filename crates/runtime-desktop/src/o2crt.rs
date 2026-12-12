@@ -11,9 +11,15 @@ use std::{
    path::PathBuf,
    ptr,
    sync::{
+      Arc,
       Mutex,
+      Once,
       OnceLock,
       PoisonError,
+      atomic::{
+         AtomicU32,
+         Ordering,
+      },
    },
    time::{
       Duration,
@@ -115,6 +121,9 @@ fn follow_font() {
 /// workspace, which also keeps the font right.
 pub fn wanted() -> bool {
    follow_font();
+   if let Some(high) = window_height() {
+      HEIGHT.store(high as u32, Ordering::Relaxed);
+   }
    let look = look();
    start_boot(look.is_some_and(|look| look.boot));
    look.is_some()
@@ -220,26 +229,73 @@ struct Boot {
    hold:    f32,
 }
 
-static BOOT: OnceLock<Option<Boot>> = OnceLock::new();
+static BOOT: Mutex<Option<Arc<Boot>>> = Mutex::new(None);
+/// The window's height as the last render saw it, which a preview started
+/// from another thread can't ask for.
+static HEIGHT: AtomicU32 = AtomicU32::new(800);
+
+fn playing() -> Option<Arc<Boot>> {
+   BOOT.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
 
 /// The first render decides whether there is one.
 fn start_boot(on: bool) {
-   BOOT.get_or_init(|| {
-      let boot = on.then(boot)?;
-      let ends = boot.rows.last().map_or(0.0, |row| row.1) + boot.hold;
-      std::thread::Builder::new()
-         .name("o2cord-boot".to_owned())
-         .spawn(move || {
-            let started = Instant::now();
-            while started.elapsed().as_secs_f32() < ends + 0.3 {
-               std::thread::sleep(Duration::from_millis(90));
-               crate::modal::force_redraw();
-            }
-         })
-         .ok()?;
-      log::info!("o2crt: loading screen");
-      Some(boot)
+   static FIRST: Once = Once::new();
+   FIRST.call_once(|| {
+      if on {
+         play();
+      }
    });
+}
+
+fn play() {
+   let boot = Arc::new(boot());
+   let ends = boot.rows.last().map_or(0.0, |row| row.1) + boot.hold;
+   *BOOT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&boot));
+   let spawned = std::thread::Builder::new()
+      .name("o2cord-boot".to_owned())
+      .spawn(move || {
+         // Until it is over, or another one took its place.
+         let mine = || playing().is_some_and(|now| Arc::ptr_eq(&now, &boot));
+         while boot.started.elapsed().as_secs_f32() < ends && mine() {
+            std::thread::sleep(Duration::from_millis(90));
+            redraw();
+         }
+         if mine() {
+            *BOOT.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            redraw();
+         }
+      });
+   if spawned.is_err() {
+      *BOOT.lock().unwrap_or_else(PoisonError::into_inner) = None;
+      return;
+   }
+   log::info!("o2crt: loading screen");
+}
+
+fn redraw() {
+   crate::modal::refresh_overlays();
+   crate::modal::force_redraw();
+}
+
+/// Plays the loading screen now, switched on or not.
+pub fn preview() -> Result<(), &'static str> {
+   if !look().is_some_and(|look| look.retro) {
+      return Err("Turn RetroTerminal on first, then preview");
+   }
+   play();
+   redraw();
+   Ok(())
+}
+
+/// Puts the loading screen over `whole` while it plays, for Settings, which
+/// draws over the workspace.
+pub fn on_top(whole: &mut RawDiv) {
+   let _ = boot_layer(whole);
+}
+
+pub fn is_playing() -> bool {
+   playing().is_some()
 }
 
 const LOGO: &str = include_str!("../themes/o2cord-logo.txt");
@@ -266,7 +322,7 @@ fn as_picture() -> bool {
 }
 
 fn boot() -> Boot {
-   let height = window_height().unwrap_or(800.0);
+   let height = HEIGHT.load(Ordering::Relaxed) as f32;
    let build = format!("O2CORD BIOS  build {}", crate::o2update::BUILD);
    let own = own_picture();
    let moving = own.as_ref().is_some_and(|own| own.1);
@@ -510,7 +566,7 @@ fn window_height() -> Option<f32> {
 }
 
 fn boot_layer(whole: &mut RawDiv) -> Option<()> {
-   let boot = BOOT.get()?.as_ref()?;
+   let boot = playing()?;
    let since = boot.started.elapsed().as_secs_f32();
    if since > boot.rows.last()?.1 + boot.hold {
       return Some(());

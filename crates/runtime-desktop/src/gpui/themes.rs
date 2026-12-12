@@ -616,6 +616,7 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
 const CHOOSE_ART: u32 = 1000;
 const DEFAULT_ART: u32 = 1001;
 const ART_WORDS: u32 = 1002;
+const PREVIEW_ART: u32 = 1003;
 
 fn button(key: u32, label: &str) -> PageNode {
    node(key, PageKind::Button {
@@ -635,6 +636,7 @@ fn boot_controls() -> PageNode {
       wrap:  true,
    });
    row.children = vec![
+      button(PREVIEW_ART, "Preview"),
       button(CHOOSE_ART, "Choose a picture or text file"),
       button(DEFAULT_ART, "Use o2cord's picture"),
    ];
@@ -684,6 +686,13 @@ fn boot_art(tree: u64, event: &PageEvent) -> bool {
          if let Err(err) = crate::o2crt::set_words(words) {
             report(Err(format!("Loading screen: {err}")));
          }
+      },
+      PageEvent::Pressed(PREVIEW_ART) => {
+         std::thread::spawn(|| {
+            if let Err(why) = crate::o2crt::preview() {
+               report(Err(why.to_owned()));
+            }
+         });
       },
       PageEvent::Pressed(DEFAULT_ART) => {
          crate::o2crt::forget_art();
