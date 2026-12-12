@@ -8,6 +8,7 @@
 //! screen is gone, so it costs next to nothing.
 
 use std::{
+   path::PathBuf,
    ptr,
    sync::{
       Mutex,
@@ -184,19 +185,39 @@ fn grain_layer(whole: &mut RawDiv, strength: u8) -> Option<()> {
    Some(())
 }
 
-// The boot screen: shown once, when Discord starts with RetroTerminal on.
+// The boot screen: shown once, when Discord starts with RetroTerminal on. What
+// is in its middle is one's own: words, or a picture.
 
 /// How long a line of text takes to come, and a row of a picture.
 const TEXT_STEP: f32 = 0.16;
 const ART_STEP: f32 = 0.03;
-/// How long the finished screen stays.
+/// How long the finished screen stays, longer for one that moves.
 const HOLD: f32 = 1.6;
+const HOLD_MOVING: f32 = 3.5;
+/// The files in the themes folder that hold one's own: the words, or a picture.
+const WORDS_FILE: &str = "o2cord-boot.txt";
+const STILL_FILE: &str = "o2cord-boot.png";
+const MOVING_FILE: &str = "o2cord-boot.gif";
+/// A still picture is kept no larger than this, so it costs little memory.
+const KEPT: (u32, u32) = (800, 500);
+/// The largest file taken.
+const LARGEST: u64 = 8 * 1024 * 1024;
+/// Characters across and rows of a picture made of letters.
+const COLS: u32 = 72;
+const ROWS: u32 = 46;
+const OWN: &str = "o2cord/boot/";
+
+enum Row {
+   Text(String),
+   Picture { source: String, width: f32, height: f32, moving: bool },
+}
 
 struct Boot {
    started: Instant,
-   /// Each line with when it shows, in seconds.
-   lines:   Vec<(String, f32)>,
+   /// Each row with when it shows, in seconds.
+   rows:    Vec<(Row, f32)>,
    size:    f32,
+   hold:    f32,
 }
 
 static BOOT: OnceLock<Option<Boot>> = OnceLock::new();
@@ -205,7 +226,7 @@ static BOOT: OnceLock<Option<Boot>> = OnceLock::new();
 fn start_boot(on: bool) {
    BOOT.get_or_init(|| {
       let boot = on.then(boot)?;
-      let ends = boot.lines.last().map_or(0.0, |line| line.1) + HOLD;
+      let ends = boot.rows.last().map_or(0.0, |row| row.1) + boot.hold;
       std::thread::Builder::new()
          .name("o2cord-boot".to_owned())
          .spawn(move || {
@@ -216,6 +237,7 @@ fn start_boot(on: bool) {
             }
          })
          .ok()?;
+      log::info!("o2crt: loading screen");
       Some(boot)
    });
 }
@@ -223,19 +245,62 @@ fn start_boot(on: bool) {
 const LOGO: &str = include_str!("../themes/o2cord-logo.txt");
 const ART: &str = include_str!("../themes/o2cord-art.txt");
 
+fn file(name: &str) -> PathBuf {
+   crate::looks::themes_dir().join(name)
+}
+
+/// One's own picture, the moving one first.
+fn own_picture() -> Option<(PathBuf, bool)> {
+   [(MOVING_FILE, true), (STILL_FILE, false)]
+      .into_iter()
+      .map(|(name, moving)| (file(name), moving))
+      .find(|(path, _)| path.is_file())
+}
+
+/// Whether the picture shows as itself, or as letters.
+fn as_picture() -> bool {
+   mana_theme::theme_settings(RETRO)
+      .get("art")
+      .and_then(serde_json::Value::as_str)
+      == Some("Picture")
+}
+
 fn boot() -> Boot {
-   // A picture of one's own goes in this file in the themes folder.
-   let own = std::fs::read_to_string(crate::looks::themes_dir().join("o2cord-boot.txt")).ok();
-   let art = own.as_deref().unwrap_or(ART);
+   let height = window_height().unwrap_or(800.0);
    let build = format!("O2CORD BIOS  build {}", crate::o2update::BUILD);
-   let mut lines = Vec::new();
-   let mut at = 0.0;
-   let mut add = |text: &str, step: f32| {
-      at += step;
-      lines.push((if text.is_empty() { " ".to_owned() } else { text.to_owned() }, at));
+   let own = own_picture();
+   let moving = own.as_ref().is_some_and(|own| own.1);
+   let shown = own.as_ref().filter(|_| as_picture()).and_then(|(path, moving)| {
+      let (wide, high) = image::image_dimensions(path).ok()?;
+      let tall = (height * 0.38).min(high.max(120) as f32);
+      let width = (tall * wide as f32 / high.max(1) as f32).min(720.0);
+      let written = std::fs::metadata(path)
+         .and_then(|meta| meta.modified())
+         .ok()
+         .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+         .map_or(0, |since| since.as_secs());
+      let kind = path.extension()?.to_str()?;
+      Some(Row::Picture {
+         source: format!("{OWN}{written}.{kind}"),
+         width,
+         height: tall,
+         moving: *moving,
+      })
+   });
+   let art = match (&shown, &own) {
+      (Some(_), _) => None,
+      (None, Some((path, _))) => image::open(path).ok().map(|picture| letters(&picture)),
+      (None, None) => std::fs::read_to_string(file(WORDS_FILE)).ok(),
    };
+   let mut rows = Vec::new();
+   let mut at = 0.0;
+   let mut add = |row: Row, step: f32| {
+      at += step;
+      rows.push((row, at));
+   };
+   let text = |line: &str| Row::Text(if line.is_empty() { " ".to_owned() } else { line.to_owned() });
    for line in LOGO.lines() {
-      add(line, ART_STEP);
+      add(text(line), ART_STEP);
    }
    for line in [
       "",
@@ -247,20 +312,174 @@ fn boot() -> Boot {
       "Connecting to gateway ...",
       "",
    ] {
-      add(line, TEXT_STEP);
+      add(text(line), TEXT_STEP);
    }
-   for line in art.lines() {
-      add(line.trim_end(), ART_STEP);
+   let mut picture_high = 0.0;
+   match shown {
+      Some(picture) => {
+         if let Row::Picture { height, .. } = &picture {
+            picture_high = *height;
+         }
+         add(picture, TEXT_STEP);
+      },
+      None => {
+         for line in art.as_deref().unwrap_or(ART).lines().take(120) {
+            add(text(line.trim_end()), ART_STEP);
+         }
+      },
    }
-   add("", TEXT_STEP);
-   add("C:\\>_", TEXT_STEP);
+   add(text(""), TEXT_STEP);
+   add(text("C:\\>_"), TEXT_STEP);
    // Small enough for every line to fit the window.
-   let size = (window_height().map_or(800.0, |high| high - 64.0) / (lines.len() as f32 * 1.2))
-      .clamp(5.0, 18.0);
+   let size = ((height - 64.0 - picture_high) / (rows.len() as f32 * 1.2)).clamp(5.0, 18.0);
    Boot {
       started: Instant::now(),
-      lines,
+      rows,
       size,
+      hold: if moving { HOLD_MOVING } else { HOLD },
+   }
+}
+
+/// `picture` as braille characters, each a block of 2 by 4 dots, lit where it
+/// is bright. What the old RetroTerminal did with a chosen picture.
+fn letters(picture: &image::DynamicImage) -> String {
+   const DOTS: [[u32; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+   let (wide, high) = (picture.width().max(1), picture.height().max(1));
+   let mut cols = COLS;
+   let mut rows = (cols * high / wide / 2).max(1);
+   if rows > ROWS {
+      rows = ROWS;
+      cols = (rows * 2 * wide / high).clamp(1, COLS);
+   }
+   let (across, down) = (cols * 2, rows * 4);
+   let small = picture
+      .resize_exact(across, down, image::imageops::FilterType::Triangle)
+      .to_rgba8();
+   let mut gray: Vec<f32> = small
+      .pixels()
+      .map(|pixel| {
+         let [r, g, b, a] = pixel.0.map(f32::from);
+         (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0 * (a / 255.0)
+      })
+      .collect();
+   let (across, down) = (across as usize, down as usize);
+   let mut lit = vec![false; gray.len()];
+   for y in 0..down {
+      for x in 0..across {
+         let i = y * across + x;
+         let on = gray[i] >= 0.5;
+         lit[i] = on;
+         let off = gray[i] - f32::from(u8::from(on));
+         if x + 1 < across {
+            gray[i + 1] += off * 7.0 / 16.0;
+         }
+         if y + 1 < down {
+            if x > 0 {
+               gray[i + across - 1] += off * 3.0 / 16.0;
+            }
+            gray[i + across] += off * 5.0 / 16.0;
+            if x + 1 < across {
+               gray[i + across + 1] += off / 16.0;
+            }
+         }
+      }
+   }
+   let mut out = String::new();
+   for row in 0..rows as usize {
+      for col in 0..cols as usize {
+         let mut bits = 0;
+         for (dy, dots) in DOTS.iter().enumerate() {
+            for (dx, dot) in dots.iter().enumerate() {
+               if lit[(row * 4 + dy) * across + col * 2 + dx] {
+                  bits |= dot;
+               }
+            }
+         }
+         out.push(char::from_u32(0x2800 + bits).unwrap_or(' '));
+      }
+      out.push('\n');
+   }
+   out
+}
+
+/// What one wrote, when it is short enough to edit in a text box.
+pub fn words() -> String {
+   std::fs::read_to_string(file(WORDS_FILE))
+      .ok()
+      .filter(|words| words.lines().count() <= 12 && words.len() <= 1000)
+      .unwrap_or_default()
+}
+
+/// What the loading screen has in its middle now, in words.
+pub fn art_shown() -> &'static str {
+   if own_picture().is_some() {
+      "your picture"
+   } else if file(WORDS_FILE).is_file() {
+      "your own words"
+   } else {
+      "o2cord's picture"
+   }
+}
+
+fn remove(names: &[&str]) {
+   for name in names {
+      let _ = std::fs::remove_file(file(name));
+   }
+}
+
+/// Puts `words` in the loading screen, or o2cord's picture back when empty.
+pub fn set_words(words: &str) -> Result<(), String> {
+   if words.trim().is_empty() {
+      remove(&[WORDS_FILE]);
+      return Ok(());
+   }
+   std::fs::write(file(WORDS_FILE), words).map_err(|err| err.to_string())?;
+   remove(&[STILL_FILE, MOVING_FILE]);
+   Ok(())
+}
+
+/// Back to o2cord's picture.
+pub fn forget_art() {
+   remove(&[WORDS_FILE, STILL_FILE, MOVING_FILE]);
+}
+
+/// Takes the picture or text file at `from` for the loading screen.
+pub fn take_art(from: &std::path::Path) -> Result<(), String> {
+   let size = std::fs::metadata(from).map_err(|err| err.to_string())?.len();
+   if size > LARGEST {
+      return Err("that file is over 8 MB".to_owned());
+   }
+   let kind = from
+      .extension()
+      .and_then(|kind| kind.to_str())
+      .map(str::to_ascii_lowercase)
+      .unwrap_or_default();
+   match kind.as_str() {
+      "txt" => {
+         let words = std::fs::read_to_string(from).map_err(|err| err.to_string())?;
+         set_words(&words)
+      },
+      // Kept as it is, so it still moves.
+      "gif" => {
+         let (wide, high) = image::image_dimensions(from).map_err(|err| err.to_string())?;
+         if wide > 1000 || high > 1000 {
+            return Err("that GIF is larger than 1000 pixels".to_owned());
+         }
+         std::fs::copy(from, file(MOVING_FILE)).map_err(|err| err.to_string())?;
+         remove(&[WORDS_FILE, STILL_FILE]);
+         Ok(())
+      },
+      _ => {
+         let picture = image::open(from).map_err(|_| "that file is not a picture".to_owned())?;
+         let picture = if picture.width() > KEPT.0 || picture.height() > KEPT.1 {
+            picture.thumbnail(KEPT.0, KEPT.1)
+         } else {
+            picture
+         };
+         picture.save(file(STILL_FILE)).map_err(|err| err.to_string())?;
+         remove(&[WORDS_FILE, MOVING_FILE]);
+         Ok(())
+      },
    }
 }
 
@@ -293,7 +512,7 @@ fn window_height() -> Option<f32> {
 fn boot_layer(whole: &mut RawDiv) -> Option<()> {
    let boot = BOOT.get()?.as_ref()?;
    let since = boot.started.elapsed().as_secs_f32();
-   if since > boot.lines.last()?.1 + HOLD {
+   if since > boot.rows.last()?.1 + boot.hold {
       return Some(());
    }
    let color = |name: &str, or: [f32; 4]| {
@@ -303,12 +522,17 @@ fn boot_layer(whole: &mut RawDiv) -> Option<()> {
    let text = color("text-default", [0.085, 1.0, 0.5, 1.0]);
    let mut screen = gpui::layer(0.0, Some(back))?;
    let mut column = gpui::v_stack(0.0)?;
-   for (line, at) in &boot.lines {
+   for (row, at) in &boot.rows {
       if *at > since {
          break;
       }
-      let row = gpui::line(line, text, boot.size)?;
-      column = gpui::push_div(column, row);
+      match row {
+         Row::Text(line) => column = gpui::push_div(column, gpui::line(line, text, boot.size)?),
+         Row::Picture { source, width, height, moving } => {
+            let mut picture = gpui::picture_any(source, *width, *height, *moving)?;
+            gpui::push_any(&mut column, &mut picture);
+         },
+      }
    }
    let mut corner = gpui::div_any(gpui::push_div(gpui::placed(32.0, 24.0)?, column))?;
    gpui::push_any(&mut screen, &mut corner);
@@ -321,6 +545,10 @@ fn boot_layer(whole: &mut RawDiv) -> Option<()> {
 
 /// The file behind an asset path of one of these pictures.
 pub fn asset(path: &str) -> Option<Vec<u8>> {
+   if let Some(own) = path.strip_prefix(OWN) {
+      let name = if own.ends_with(".gif") { MOVING_FILE } else { STILL_FILE };
+      return std::fs::read(file(name)).ok();
+   }
    let (kind, strength) = path.strip_prefix(PREFIX)?.strip_suffix(".png")?.split_once('/')?;
    let strength = f32::from(strength.parse::<u8>().ok()?.min(100)) / 100.0;
    match kind {
@@ -411,5 +639,17 @@ mod tests {
       }
       assert!(asset("o2cord/crt/else/1.png").is_none());
       assert!(asset("sunbird/icons/a.png").is_none());
+   }
+
+   #[test]
+   fn a_picture_becomes_letters() {
+      let half = image::RgbaImage::from_fn(200, 100, |x, _| {
+         image::Rgba(if x < 100 { [255, 255, 255, 255] } else { [0, 0, 0, 255] })
+      });
+      let art = letters(&image::DynamicImage::ImageRgba8(half));
+      let rows: Vec<_> = art.lines().collect();
+      assert_eq!(rows.len(), 18);
+      assert_eq!(rows[0].chars().count(), 72);
+      assert!(rows[0].starts_with('\u{28FF}') && rows[0].ends_with('\u{2800}'));
    }
 }
