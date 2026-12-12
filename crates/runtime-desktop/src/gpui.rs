@@ -2355,6 +2355,11 @@ pub fn image_any(source: &str, width: f32, height: f32, radius: f32) -> Option<R
    )
 }
 
+/// [`image_any`] filling its box, cut to its shape, in encoded lengths.
+pub fn cover_any(source: &str, width: u64, height: u64, radius: u64) -> Option<RawAnyElement> {
+   image_sized(source, width, height, radius, true)
+}
+
 /// How a [`Backdrop`] sits in its box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {

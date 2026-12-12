@@ -118,8 +118,8 @@ unsafe fn draw(surface: *mut u8, cx: usize) {
       _ => (found.zoom, found.at, gpui::Place::Card(CARD)),
    };
    let picture = gpui::with_app(ptr::with_exposed_provenance_mut(cx), || {
-      gpui::backdrop_any(&found.url, &gpui::Backdrop {
-         shape: phoenix_runtime::pictures::shape(&found.url),
+      gpui::backdrop_any(&crate::own_pictures::drawn(&found.url), &gpui::Backdrop {
+         shape: crate::own_pictures::shape(&found.url),
          zoom,
          at: spot,
          place,

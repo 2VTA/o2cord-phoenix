@@ -69,7 +69,7 @@ pub(super) fn render_tab(
       .iter()
       .filter(|plugin| {
          ui.filter.keeps(plugin)
-            && matches_query(&plugin.name, plugin.header.description.as_deref(), &query)
+            && matches_query(plugin.header.title.as_ref().unwrap_or(&plugin.name), plugin.header.description.as_deref(), &query)
       })
       .map(|plugin| card(b, plugin))
       .collect();
@@ -159,7 +159,7 @@ fn card(b: &Builder, plugin: &PluginInfo) -> RawDiv {
    } else {
       b.compat_badge(DesktopCompat::of(&plugin.name, &plugin.header.platform))
    };
-   let text = card_text(b, &plugin.name, &desc, badge);
+   let text = card_text(b, plugin.header.title.as_ref().unwrap_or(&plugin.name), &desc, badge);
 
    let mut controls = b.h_row(8.0, false);
    let (svg, fallback) = if plugin.settings.is_empty() {

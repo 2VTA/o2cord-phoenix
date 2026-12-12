@@ -6,6 +6,7 @@ pub mod fonts;
 pub mod native;
 pub mod themes;
 pub mod ui;
+pub mod window;
 
 use std::{
    cell::RefCell,
@@ -62,6 +63,8 @@ pub struct Desktop<'js> {
    pub actions:          RefCell<Vec<DesktopAction<'js>>>,
    /// Active `phoenix.ui.openPage` button callbacks, keyed by button ID.
    pub page_buttons:     RefCell<HashMap<u64, (u64, String, Function<'js>)>>,
+   /// `phoenix.ui.openWindow` windows by id.
+   pub windows:          RefCell<HashMap<u64, window::Opened<'js>>>,
    /// `phoenix.ui.notify` `onPress` callbacks, keyed by banner ID.
    pub notices:          RefCell<HashMap<u64, (String, Function<'js>)>>,
    /// `phoenix.messages.onEmojiPick` handlers by id and plugin. Desktop has
@@ -160,6 +163,7 @@ pub fn unload(ctx: &Ctx<'_>, name: &str) {
       .page_buttons
       .borrow_mut()
       .retain(|_, (_, plugin, _)| plugin != name);
+   window::unload(&registry, name);
    registry
       .notices
       .borrow_mut()

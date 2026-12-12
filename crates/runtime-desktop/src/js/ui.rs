@@ -2708,6 +2708,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          hide(&ctx, &hide_owner, &id)
       })?,
    )?;
+   super::window::bind(ctx, plugin, &ui)?;
    // o2cord: see `crate::server_look`.
    ui.set(
       "serverPictures",
@@ -2728,11 +2729,15 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
    #[cfg(windows)]
    ui.set(
       "chooseServerPicture",
-      Function::new(ctx.clone(), || crate::server_look::choose())?,
+      Function::new(ctx.clone(), |server: Opt<String>| {
+         crate::server_look::choose(server.0.and_then(|server| server.parse().ok()));
+      })?,
    )?;
    ui.set(
       "forgetServerPicture",
-      Function::new(ctx.clone(), || crate::server_look::forget())?,
+      Function::new(ctx.clone(), |server: Opt<String>| {
+         crate::server_look::forget(server.0.and_then(|server| server.parse().ok()));
+      })?,
    )?;
    if sidebar::ready() {
       let collapse_owner = plugin.to_owned();
