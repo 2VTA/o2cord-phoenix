@@ -391,6 +391,8 @@ pub enum TextStyle {
    Heading,
    Label,
    Code { highlight: bool },
+   /// o2cord: one unwrapped line of a console, `px` high.
+   Mono { px: u8, bold: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -508,6 +510,10 @@ pub enum PageKind {
       row:     bool,
       press:   bool,
       picked:  bool,
+      /// o2cord: a one pixel edge, 0xRRGGBB.
+      border:  Option<u32>,
+      /// o2cord: the plugin whose settings a press opens.
+      opens:   Option<String>,
    },
    /// o2cord: a picture filling its box, as wide as its parent without a
    /// `width`.

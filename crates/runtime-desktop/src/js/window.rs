@@ -218,6 +218,8 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
          row: on(node, "row"),
          press: on(node, "press"),
          picked: on(node, "picked"),
+         border: whole(node, "border"),
+         opens: None,
       },
       "picture" => {
          let url = text(node, "url");

@@ -254,6 +254,8 @@ pub mod buttons {
    /// o2cord: the arrow in the window bar, and what a press beside the box hits.
    const ARROW_ID: u64 = u64::MAX;
    const AWAY_ID: u64 = u64::MAX - 1;
+   /// o2cord: debug o2's button, among the others on the developer's account.
+   const DEBUG_ID: u64 = u64::MAX - 2;
    static TRAY_OPEN: AtomicBool = AtomicBool::new(false);
 
    /// Whether the box of title buttons is shown.
@@ -274,6 +276,27 @@ pub mod buttons {
          "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"{path}\" \
           stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
       ))
+   }
+
+   fn sync_debug(buttons: &mut Vec<Button>) {
+      let listed = buttons.iter().any(|button| button.id == DEBUG_ID);
+      let dev = crate::o2dev::is_dev();
+      if dev && !listed {
+         // o2cord's TerminalIcon.
+         buttons.push(Button {
+            id:         DEBUG_ID,
+            label:      "debug o2".to_owned(),
+            tint:       None,
+            background: None,
+            icon:       crate::icons::register(
+               "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16a2 2 0 0 1 2 \
+                2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 2v12h16V6H4Zm2.3 2.3 3.7 3.7-3.7 \
+                3.7-1.4-1.4 2.3-2.3-2.3-2.3 1.4-1.4ZM11 15h6v2h-6v-2Z\"/></svg>",
+            ),
+         });
+      } else if !dev && listed {
+         buttons.retain(|button| button.id != DEBUG_ID);
+      }
    }
 
    /// `button` in `into`, with `pad_rems` around an icon of `icon_rems`, its
@@ -307,7 +330,8 @@ pub mod buttons {
    pub fn join_title(row: &mut RawDiv) {
       const ICON_REMS: f32 = 1.0;
       const PAD_REMS: f32 = 0.25;
-      let buttons = TITLE.lock().unwrap_or_else(PoisonError::into_inner);
+      let mut buttons = TITLE.lock().unwrap_or_else(PoisonError::into_inner);
+      sync_debug(&mut buttons);
       if buttons.is_empty() {
          return;
       }
@@ -864,6 +888,10 @@ pub mod buttons {
             // Pressing a button in the box closes it.
             if tray_open() {
                show_tray(false);
+            }
+            if id == DEBUG_ID {
+               crate::o2debug::open();
+               return;
             }
             let page = PAGES
                .lock()

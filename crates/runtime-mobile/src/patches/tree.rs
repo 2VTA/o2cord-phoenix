@@ -438,6 +438,9 @@ fn styled(text: &str, style: TextStyle, color: Option<u32>) -> Draft {
       TextStyle::Label => label(text, 12.0, 600, color.unwrap_or(MUTED)),
       TextStyle::Muted => label(text, 14.0, 400, color.unwrap_or(MUTED)),
       TextStyle::Body => label(text, 14.0, 400, color.unwrap_or(TEXT)),
+      TextStyle::Mono { px, bold } => {
+         label(text, f32::from(px), if bold { 700 } else { 400 }, color.unwrap_or(TEXT))
+      },
       TextStyle::Code { highlight } => {
          let mut code = label(text, 12.0, 400, color.unwrap_or(TEXT));
          code.set(Prop::FONT_FAMILY, Some(str("monospace")));
