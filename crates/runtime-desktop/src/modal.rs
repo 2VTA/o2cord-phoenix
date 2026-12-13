@@ -3158,6 +3158,10 @@ fn adorn(
    art: Option<&(String, u32, u32, u32)>,
    avatar: Option<&(String, Option<bool>)>,
 ) -> RawDiv {
+   let room = art.map_or(0.0, |(_, _, height, overlap)| {
+      f32::from(u16::try_from(height.saturating_sub(*overlap)).unwrap_or(0))
+   });
+   gpui::style_div(&mut card, |s| s.length(s.at.padding[0], gpui_px(room)));
    let place = |top: f32, left: f32, width: u64| {
       let mut holder = gpui::raw_div()?;
       gpui::style_div(&mut holder, |s| {
@@ -3171,25 +3175,20 @@ fn adorn(
       });
       Some(holder)
    };
-   if let Some((url, width, height, overlap)) = art
-      && let Some(holder) = place(
-         f32::from(u16::try_from(*overlap).unwrap_or(0))
-            - f32::from(u16::try_from(*height).unwrap_or(0)),
-         0.0,
-         W_FULL,
-      )
+   if let Some((url, width, height, _)) = art
+      && let Some(holder) = place(0.0, 0.0, W_FULL)
       && let Some(picture) = picture_div(url, Some(*width), *height, 0)
    {
       card = gpui::push_div(card, gpui::push_div(holder, picture));
    }
    if let Some((url, online)) = avatar {
-      if let Some(holder) = place(20.0, 24.0, gpui_px(32.0))
+      if let Some(holder) = place(room + 20.0, 24.0, gpui_px(32.0))
          && let Some(picture) = picture_div(url, Some(32), 32, 16)
       {
          card = gpui::push_div(card, gpui::push_div(holder, picture));
       }
       if let Some(online) = online
-         && let Some(mut dot) = place(40.0, 44.0, gpui_px(14.0))
+         && let Some(mut dot) = place(room + 40.0, 44.0, gpui_px(14.0))
       {
          gpui::style_div(&mut dot, |s| {
             s.length(s.at.size[1], gpui_px(14.0));
@@ -4248,7 +4247,10 @@ impl Tree<'_> {
             on_event(PageEvent::Pressed(key));
          }
       }));
-      let wrap = gpui::raw_div()?;
+      let mut wrap = gpui::raw_div()?;
+      if disabled {
+         gpui::style_div(&mut wrap, |s| s.float(s.at.opacity, 0.5));
+      }
       Some(push_modal_button(wrap, &self.id(node), label, variant, BtnSize::Small, action))
    }
 
