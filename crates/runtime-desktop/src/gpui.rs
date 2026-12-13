@@ -2504,6 +2504,19 @@ pub fn placed(left: f32, top: f32) -> Option<RawDiv> {
    Some(placed)
 }
 
+/// o2cord: a box `top` pixels down and `right` pixels from the right of the one
+/// it goes in.
+pub fn pinned(top: f32, right: f32) -> Option<RawDiv> {
+   let mut pinned = raw_div()?;
+   style_div(&mut pinned, |s| {
+      let [up, side, _, _] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(top));
+      s.length(side, gpui_px(right));
+   });
+   Some(pinned)
+}
+
 /// o2cord: a box of `width` by `height` pixels in `color`, which what is
 /// [`placed`] in it goes over.
 pub fn sized_box(width: f32, height: f32, color: [f32; 4]) -> Option<RawDiv> {
