@@ -1625,6 +1625,10 @@ declare namespace Phoenix {
     art?: { url: string; width: number; height: number; overlap?: number };
     /// o2cord: a round picture ahead of the title (start `title` with spaces to make room).
     avatar?: { url: string; online?: boolean };
+    /// o2cord: a bare box of this size at the top of Discord, like an incoming call, instead of a
+    /// dialog: `view` is all there is in it, and Discord can be used under it. `frame` puts
+    /// o2cord's Terminal frame around it with that text.
+    box?: { width: number; height: number; top?: number; color?: number; frame?: string };
     title: string;
     subtitle?: string;
     size?: "small" | "medium" | "large";
@@ -1640,7 +1644,7 @@ declare namespace Phoenix {
     | { t: "row"; gap?: number; align?: WindowAlign; wrap?: boolean }
     | { t: "col"; gap?: number; align?: WindowAlign }
     /// `"mono"` and `"mono-bold"` (o2cord) are one unwrapped line of a console, `size` pixels high.
-    | { t: "text"; text: string; style?: "heading" | "label" | "muted" | "mono" | "mono-bold"; color?: number; size?: number }
+    | { t: "text"; text: string; style?: "heading" | "label" | "muted" | "mono" | "mono-bold"; color?: number; size?: number; bold?: boolean; wrap?: boolean }
     | { t: "button"; label: string; style?: "primary" | "secondary" | "danger"; disabled?: boolean }
     | { t: "input"; value?: string; placeholder?: string; multiline?: boolean }
     | { t: "switch"; label: string; value: boolean }
@@ -1650,7 +1654,9 @@ declare namespace Phoenix {
     | { t: "divider" }
     | { t: "picture"; url: string; width?: number; height: number; radius?: number }
     /// A box, as wide as its parent without a `width`. `press` makes it a button.
-    | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean; border?: number }
+    | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean; border?: number; hover?: number }
+    /// o2cord: a green glow that rings like a call, out of its box or just inside its edge.
+    | { t: "ring"; width: number; height: number; radius?: number; inset?: boolean }
     /// Its children lie over each other, each an `at`.
     | { t: "stack"; height: number }
     | { t: "at"; left: number; top: number }

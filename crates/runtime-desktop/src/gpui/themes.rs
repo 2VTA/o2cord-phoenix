@@ -758,6 +758,7 @@ fn paint_page(tree: u64) -> crate::modal::PageModalSpec {
             press:   true,
             picked:  !erase && u32::from(color) == index,
             border: None,
+            hover: None,
             opens: None,
          })
       })

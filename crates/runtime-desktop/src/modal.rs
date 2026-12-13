@@ -200,6 +200,17 @@ pub enum ModalSection {
       subtitle: Option<String>,
       size:     DialogSize,
    },
+   /// o2cord: draws the plugin's window as a bare box at the top of Discord,
+   /// like an incoming call, instead of a dialog: no title, no close button, and
+   /// Discord goes on working under it.
+   Box {
+      width:  u32,
+      height: u32,
+      top:    u32,
+      color:  u32,
+      /// The Terminal profile frame around it, with this on its top edge.
+      frame:  Option<String>,
+   },
    /// o2cord: pictures of a plugin's dialog outside its body.
    Adorn {
       /// Drawn standing on the dialog's top edge: address, width, height and
@@ -3203,6 +3214,221 @@ fn adorn(
    card
 }
 
+/// o2cord: how long a [`ModalSection::Box`] moves after it opens. Discord draws
+/// its whole window for every step, so one left unanswered stops.
+const RINGS_FOR: Duration = Duration::from_secs(60);
+/// The box on screen and when it opened.
+static BOX_SINCE: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
+
+/// Whether the box drawn as `instance` still moves. Starts its clock.
+fn ringing(instance: u64) -> bool {
+   let mut since = BOX_SINCE.lock().unwrap_or_else(PoisonError::into_inner);
+   let (id, at) = *since.get_or_insert_with(|| (instance, Instant::now()));
+   if id != instance {
+      *since = Some((instance, Instant::now()));
+      return true;
+   }
+   at.elapsed() < RINGS_FOR
+}
+
+/// How far into a movement of `seconds` the box is, 0 to 1, and `None` once it
+/// stopped moving.
+fn box_phase(seconds: f32) -> Option<f32> {
+   let since = *BOX_SINCE.lock().unwrap_or_else(PoisonError::into_inner);
+   let elapsed = since.map_or(Duration::ZERO, |(_, at)| at.elapsed());
+   (elapsed < RINGS_FOR).then(|| (elapsed.as_secs_f32() / seconds).fract())
+}
+
+/// A box's part at its own place.
+fn placed(top: f32, left: f32, width: f32, height: f32) -> Option<RawDiv> {
+   let mut part = gpui::raw_div()?;
+   gpui::style_div(&mut part, |s| {
+      let [up, _, _, side] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(top));
+      s.length(side, gpui_px(left));
+      s.length(s.at.size[0], gpui_px(width));
+      s.length(s.at.size[1], gpui_px(height));
+   });
+   Some(part)
+}
+
+#[expect(clippy::cast_precision_loss, reason = "a size in a window")]
+const fn side(length: u32) -> f32 {
+   length as f32
+}
+
+/// o2cord: see [`PageKind::Ring`], as o2cord's `o2-ar-ring` moves.
+fn ring(width: u32, height: u32, radius: u32, inset: bool) -> Option<RawDiv> {
+   const GREEN: u32 = 0xFF23_A55A;
+   let phase = box_phase(1.4).map(|phase| 1.0 - (1.0 - phase) * (1.0 - phase));
+   let [hue, saturation, light, _] = argb_to_hsla(GREEN);
+   let (width, height, radius) = (side(width), side(height), side(radius));
+   let mut holder = gpui::raw_div()?;
+   gpui::style_div(&mut holder, |s| {
+      s.set(s.at.position, POSITION_RELATIVE);
+      s.length(s.at.size[0], gpui_px(width));
+      s.length(s.at.size[1], gpui_px(height));
+   });
+   let spread = if inset { 0.0 } else { 16.0 * phase.unwrap_or(0.25) };
+   let alpha = if inset { 0.9 } else { 0.6 } * (1.0 - phase.unwrap_or(0.0));
+   let mut glow = placed(-spread, -spread, width + 2.0 * spread, height + 2.0 * spread)?;
+   gpui::style_div(&mut glow, |s| {
+      let color = [hue, saturation, light, alpha];
+      s.lengths(&s.at.corner_radii, gpui_px(radius + spread));
+      if inset {
+         s.lengths(&s.at.border_widths, gpui_px(3.0));
+         s.hsla(s.at.border_color, color);
+      } else {
+         s.solid_background(color);
+      }
+   });
+   Some(gpui::push_div(holder, glow))
+}
+
+/// o2cord: draws a [`ModalSection::Box`] around `body`.
+fn build_box(section: &ModalSection, body: RawDiv, shown: f32, interactive: bool) -> Option<RawDiv> {
+   let ModalSection::Box {
+      width,
+      height,
+      top,
+      color,
+      frame,
+   } = section
+   else {
+      return None;
+   };
+   let (width, height) = (side(*width), side(*height));
+   // As wide as Discord, but only as a place to center in: it listens to
+   // nothing, so what is under it stays in reach.
+   let mut host = gpui::raw_div()?;
+   gpui::style_div(&mut host, |s| {
+      let [up, right, _, left] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(side(*top) - 14.0 * (1.0 - shown)));
+      s.length(right, gpui_px(0.0));
+      s.length(left, gpui_px(0.0));
+      s.set(s.at.display, DISPLAY_FLEX);
+      s.set(s.at.justify_content, ALIGN_CENTER);
+      if shown < 1.0 {
+         s.float(s.at.opacity, shown);
+      }
+   });
+   let mut card = gpui::raw_div()?;
+   gpui::style_div(&mut card, |s| {
+      s.set(s.at.position, POSITION_RELATIVE);
+      s.float(s.at.flex_shrink, 0.0);
+      s.length(s.at.size[0], gpui_px(width));
+      s.length(s.at.size[1], gpui_px(height));
+      s.lengths(&s.at.corner_radii, gpui_px(14.0));
+      s.solid_background(argb_to_hsla(0xFF00_0000 | color));
+      s.hsla(s.at.text_color, argb_to_hsla(0xFFFF_FFFF));
+   });
+   crate::title_buttons::block_mouse(&mut card);
+   // A shadow of three steps, GPUI's own not being at hand.
+   for (grow, alpha) in [(18.0, 0.07), (11.0, 0.10), (5.0, 0.14)] {
+      let mut shade = placed(8.0 - grow, -grow, width + 2.0 * grow, height + 2.0 * grow)?;
+      gpui::style_div(&mut shade, |s| {
+         s.lengths(&s.at.corner_radii, gpui_px(14.0 + grow));
+         s.solid_background([0.0, 0.0, 0.0, alpha]);
+      });
+      card = gpui::push_div(card, shade);
+   }
+   let mut face = placed(0.0, 0.0, width, height)?;
+   gpui::style_div(&mut face, |s| {
+      s.lengths(&s.at.corner_radii, gpui_px(14.0));
+      s.solid_background(argb_to_hsla(0xFF00_0000 | color));
+   });
+   card = gpui::push_div(card, gpui::push_div(face, body));
+   if let Some(tag) = frame {
+      card = terminal_frame(card, width, height, tag)?;
+   }
+   if interactive {
+      on_mouse_down(&mut card, &CARD_PRESS_VTBL);
+   }
+   Some(gpui::push_div(host, card))
+}
+
+/// o2cord's Terminal profile frame around a box: the white edge with a light
+/// running round it, thick corners, a scan line, and `tag` on the top edge.
+fn terminal_frame(mut card: RawDiv, width: f32, height: f32, tag: &str) -> Option<RawDiv> {
+   const PAD: f32 = 5.0;
+   let white = |alpha: f32| [0.0, 0.0, 1.0, alpha];
+   if let Some(phase) = box_phase(3.5) {
+      let mut scan = placed(phase * height, 0.0, width, 2.0)?;
+      gpui::style_div(&mut scan, |s| s.solid_background(white(0.18 - 0.12 * phase)));
+      card = gpui::push_div(card, scan);
+   }
+   let mut edge = placed(-PAD, -PAD, width + 2.0 * PAD, height + 2.0 * PAD)?;
+   gpui::style_div(&mut edge, |s| {
+      s.lengths(&s.at.corner_radii, gpui_px(12.0));
+      s.lengths(&s.at.border_widths, gpui_px(2.0));
+      s.hsla(s.at.border_color, argb_to_hsla(0xFFE8_E8E8));
+   });
+   card = gpui::push_div(card, edge);
+   let (wide, high) = (width + 2.0 * PAD, height + 2.0 * PAD);
+   if let Some(phase) = box_phase(3.2) {
+      // 7% of the way round, cut where an edge ends.
+      let around = 2.0 * (wide + high);
+      let (from, to) = (phase * around, (phase + 0.07) * around);
+      let mut start = 0.0;
+      for (index, length) in [wide, high, wide, high, wide, high].into_iter().enumerate() {
+         let (first, last) = ((from - start).max(0.0), (to - start).min(length));
+         start += length;
+         if last <= first {
+            continue;
+         }
+         let long = last - first;
+         let (top, left, w, h) = match index % 4 {
+            0 => (0.0, first, long, 3.0),
+            1 => (first, wide - 3.0, 3.0, long),
+            2 => (high - 3.0, wide - last, long, 3.0),
+            _ => (high - last, 0.0, 3.0, long),
+         };
+         let mut light = placed(top - PAD, left - PAD, w, h)?;
+         gpui::style_div(&mut light, |s| {
+            s.lengths(&s.at.corner_radii, gpui_px(1.5));
+            s.solid_background(white(1.0));
+         });
+         card = gpui::push_div(card, light);
+      }
+   }
+   for (top, left, edges) in [
+      (-3.0, -3.0, [0, 3]),
+      (-3.0, wide - 19.0, [0, 1]),
+      (high - 19.0, -3.0, [2, 3]),
+      (high - 19.0, wide - 19.0, [2, 1]),
+   ] {
+      let mut corner = placed(top - PAD, left - PAD, 22.0, 22.0)?;
+      gpui::style_div(&mut corner, |s| {
+         for edge in edges {
+            s.length(s.at.border_widths[edge], gpui_px(3.0));
+         }
+         s.hsla(s.at.border_color, white(1.0));
+      });
+      card = gpui::push_div(card, corner);
+   }
+   let mut holder = placed(-PAD - 9.0, 0.0, width, 20.0)?;
+   gpui::style_div(&mut holder, |s| {
+      s.set(s.at.display, DISPLAY_FLEX);
+      s.set(s.at.justify_content, ALIGN_CENTER);
+   });
+   let mut label = gpui::raw_div()?;
+   gpui::style_div(&mut label, |s| {
+      s.pad_xy(10.0, 1.0);
+      s.solid_background([0.0, 0.0, 0.0, 1.0]);
+      s.lengths(&s.at.border_widths, gpui_px(1.0));
+      s.hsla(s.at.border_color, argb_to_hsla(0xFFE8_E8E8));
+   });
+   // The blinking caret keeps its place.
+   let caret = if box_phase(1.0).is_some_and(|phase| phase >= 0.5) { "\u{a0}" } else { "_" };
+   label = gpui::push_div(
+      label,
+      mono_line(&format!("> {tag} {caret}"), Some(0xFFFF_FFFF), 11.0, false)?,
+   );
+   Some(gpui::push_div(card, gpui::push_div(holder, label)))
+}
+
 /// o2cord: see [`PageKind::Picture`].
 fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Option<RawDiv> {
    let mut image = gpui::cover_any(
@@ -3546,7 +3772,7 @@ fn build_page_body(
             block = gpui::push_div(block, row);
             body = gpui::push_div(body, block);
          },
-         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Adorn { .. } => {},
+         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Adorn { .. } | ModalSection::Box { .. } => {},
          ModalSection::Text { title, text } => {
             let mut block = titled_block(6.0, None, title.as_deref())?;
             for line in text.lines() {
@@ -3873,6 +4099,12 @@ impl Tree<'_> {
             height,
             radius,
          } => picture_div(url, *width, *height, *radius),
+         PageKind::Ring {
+            width,
+            height,
+            radius,
+            inset,
+         } => ring(*width, *height, *radius, *inset),
          PageKind::Stack { height } => {
             let mut stack = gpui::raw_div()?;
             gpui::style_div(&mut stack, |s| {
@@ -3913,6 +4145,7 @@ impl Tree<'_> {
          press,
          picked,
          border,
+         hover,
          opens,
       } = &node.kind
       else {
@@ -3966,7 +4199,9 @@ impl Tree<'_> {
             None => ModalAction::PageButton(Arc::new(move || on_event(PageEvent::Pressed(key)))),
          });
          // A hover wash would take a filled card's color from under its text.
-         if color.is_none() {
+         if let Some(hover) = hover {
+            gpui::hover_background(&mut card, &self.id(node), argb_to_hsla(0xFF00_0000 | hover));
+         } else if color.is_none() {
             gpui::hover_background(
                &mut card,
                &self.id(node),
@@ -4299,6 +4534,18 @@ impl Tree<'_> {
             return Some(push_code_box(outer, code, &id, self.page, u64::from(node.key)));
          },
          TextStyle::Mono { px, bold } => return mono_line(text, argb, f32::from(px), bold),
+         TextStyle::Sized { px, bold, wrap } => {
+            let mut block = plain_text_div(text, argb, f32::from(px))?;
+            gpui::style_div(&mut block, |s| {
+               if !wrap {
+                  s.set(s.at.white_space, WHITE_SPACE_NOWRAP);
+               }
+               if let (Some(field), true) = (s.at.font_weight, bold) {
+                  s.float(field, 700.0);
+               }
+            });
+            return Some(block);
+         },
          TextStyle::Heading => (17.0, argb),
          TextStyle::Label => (12.0, argb.or_else(|| Some(col_muted()))),
          TextStyle::Muted => (13.5, argb.or_else(|| Some(col_muted()))),
@@ -4516,6 +4763,16 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .clear();
+   if let Snapshot::Page(spec) = &modal_snapshot
+      && let Some(section @ ModalSection::Box { .. }) =
+         spec.sections.iter().find(|section| matches!(section, ModalSection::Box { .. }))
+   {
+      let body = build_page_body(msym, spec, instance_id, window, app)?;
+      if !animating && ringing(instance_id) {
+         schedule_next_frame(window, app);
+      }
+      return build_box(section, body, progress.clamp(0.0, 1.0), interactive);
+   }
    let append = |div: &mut RawDiv, child: RawDiv| {
       *div = gpui::push_div(std::mem::replace(div, RawDiv::zeroed()), child);
    };

@@ -166,6 +166,11 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
                px:   whole(node, "size").and_then(|px| u8::try_from(px).ok()).unwrap_or(13),
                bold: mono == "mono-bold",
             },
+            None if node.get("size").is_some() => TextStyle::Sized {
+               px:   whole(node, "size").and_then(|px| u8::try_from(px).ok()).unwrap_or(13),
+               bold: on(node, "bold"),
+               wrap: on(node, "wrap"),
+            },
             _ => TextStyle::Body,
          },
          color,
@@ -223,6 +228,7 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
          press: on(node, "press"),
          picked: on(node, "picked"),
          border: whole(node, "border"),
+         hover: whole(node, "hover"),
          opens: None,
       },
       "picture" => {
@@ -236,6 +242,12 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
             height: whole(node, "height").unwrap_or(64),
             radius: whole(node, "radius").unwrap_or(0),
          }
+      },
+      "ring" => PageKind::Ring {
+         width:  whole(node, "width").unwrap_or(64),
+         height: whole(node, "height").unwrap_or(64),
+         radius: whole(node, "radius").unwrap_or(0),
+         inset:  on(node, "inset"),
       },
       "stack" => PageKind::Stack {
          height: whole(node, "height").unwrap_or(64),
@@ -302,6 +314,15 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
    });
    if art.is_some() || avatar.is_some() {
       sections.push(ModalSection::Adorn { art, avatar });
+   }
+   if let Some(place) = options.get("box") {
+      sections.push(ModalSection::Box {
+         width:  whole(place, "width").unwrap_or(250),
+         height: whole(place, "height").unwrap_or(280),
+         top:    whole(place, "top").unwrap_or(56),
+         color:  whole(place, "color").unwrap_or(0x1E_1F22),
+         frame:  place.get("frame").and_then(Json::as_str).map(str::to_owned),
+      });
    }
    let buttons = options
       .get("footer")

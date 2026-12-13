@@ -87,6 +87,7 @@ impl Keys {
          press:   look.press,
          picked:  false,
          border:  look.border,
+         hover: None,
          opens:   look.opens,
       };
       self.node(kind, children)

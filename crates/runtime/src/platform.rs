@@ -393,6 +393,8 @@ pub enum TextStyle {
    Code { highlight: bool },
    /// o2cord: one unwrapped line of a console, `px` high.
    Mono { px: u8, bold: bool },
+   /// o2cord: Discord's own font, `px` high, on one line unless `wrap`.
+   Sized { px: u8, bold: bool, wrap: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -512,8 +514,18 @@ pub enum PageKind {
       picked:  bool,
       /// o2cord: a one pixel edge, 0xRRGGBB.
       border:  Option<u32>,
+      /// o2cord: its color while pointed at.
+      hover:   Option<u32>,
       /// o2cord: the plugin whose settings a press opens.
       opens:   Option<String>,
+   },
+   /// o2cord: a green glow that keeps ringing like a call, spreading out of its
+   /// box, or just inside its edge with `inset`.
+   Ring {
+      width:  u32,
+      height: u32,
+      radius: u32,
+      inset:  bool,
    },
    /// o2cord: a picture filling its box, as wide as its parent without a
    /// `width`.
