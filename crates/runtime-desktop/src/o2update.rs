@@ -6,6 +6,11 @@
 //! one is written, and the loader is written last, so a failed update leaves the
 //! old build in charge. Asking sends nothing about the user: they are plain
 //! downloads.
+//!
+//! Testers (the developer and the accounts on o2cord's debug list) also look at
+//! the `debug` release, which gets a build before everyone does. Whether an
+//! account is on the list is decided here; the list is downloaded, nothing is
+//! sent.
 
 use std::{
    fmt::Write as _,
@@ -26,9 +31,13 @@ use sha2::{
 };
 
 /// Raise with every public release, together with the release's `update.json`.
-pub const BUILD: u64 = 2;
+pub const BUILD: u64 = 3;
 
 const RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/latest/download/";
+/// The testers' release: a pre-release, so it is never the latest one.
+const DEBUG_RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/download/debug/";
+const TESTERS: &str =
+   "https://raw.githubusercontent.com/2VTA/o2cord/main/update-package/public/debug-access.json";
 const MANIFEST: &str = "update.json";
 const LOADER: &str = "o2cord.dll";
 const LAUNCHER: &str = "o2cord-phoenix.exe";
@@ -39,6 +48,8 @@ pub struct Release {
    pub notes: String,
    /// Name and SHA-256 in hex.
    pub files: Vec<(String, String)>,
+   /// Found in the testers' release, so its files are there.
+   pub debug: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,7 +121,32 @@ fn parse(body: &[u8]) -> Result<Release, String> {
       build,
       notes: value["notes"].as_str().unwrap_or_default().to_owned(),
       files,
+      debug: false,
    })
+}
+
+/// The accounts on the debug list.
+fn testers(body: &[u8]) -> Vec<u64> {
+   let value: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+   value["users"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|user| user.as_str()?.parse().ok())
+      .collect()
+}
+
+/// Whether the account on screen gets builds first. Waits for the sign-in, which
+/// the check at start is ahead of.
+fn is_tester() -> bool {
+   for _ in 0..120 {
+      if let Some(user) = phoenix_runtime::account::current_user() {
+         return crate::o2dev::is_dev()
+            || phoenix_runtime::fetch::get(TESTERS).is_ok_and(|body| testers(&body).contains(&user));
+      }
+      std::thread::sleep(std::time::Duration::from_secs(1));
+   }
+   false
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -120,9 +156,26 @@ fn sha256(bytes: &[u8]) -> String {
    })
 }
 
-/// One file of the newest release.
-fn get(name: &str) -> Result<Vec<u8>, String> {
-   phoenix_runtime::fetch::get(&format!("{RELEASE}{name}")).map_err(|err| format!("{name}: {err}"))
+/// One file of the release at `base`.
+fn get(base: &str, name: &str) -> Result<Vec<u8>, String> {
+   phoenix_runtime::fetch::get(&format!("{base}{name}")).map_err(|err| format!("{name}: {err}"))
+}
+
+/// The testers' release, when it is ahead of both this build and `public`. There
+/// being none is the usual case.
+fn ahead(public: Option<&Release>) -> Option<Release> {
+   let floor = public.map_or(BUILD, |release| release.build);
+   let mut release = newer(&|name| get(DEBUG_RELEASE, name), floor).ok()??;
+   release.debug = true;
+   Some(release)
+}
+
+fn offer(release: Release, tell: bool) {
+   log::info!("o2update: build {} is out (this is {BUILD})", release.build);
+   set(Status::Available(release));
+   if tell {
+      phoenix_ui_desktop::toast("o2cord has an update. Open Settings > Updates.");
+   }
 }
 
 /// How a release's file is downloaded, which the tests stand in for.
@@ -199,19 +252,22 @@ pub fn check(tell: bool) {
    }
    crate::settings::refresh();
    std::thread::spawn(move || {
-      match newer(&get, BUILD) {
-         Ok(Some(release)) => {
-            log::info!("o2update: build {} is out (this is {BUILD})", release.build);
-            set(Status::Available(release));
-            if tell {
-               phoenix_ui_desktop::toast("o2cord has an update. Open Settings > Updates.");
-            }
-         },
+      let found = newer(&|name| get(RELEASE, name), BUILD);
+      let public = found.as_ref().ok().cloned().flatten();
+      match found {
+         Ok(Some(release)) => offer(release, tell),
          Ok(None) => set(Status::Current),
          Err(why) => {
             log::info!("o2update: {why}");
             set(Status::Failed(why));
          },
+      }
+      // Asked after the public answer is up: the sign-in may take a while.
+      if is_tester()
+         && let Some(release) = ahead(public.as_ref())
+         && !matches!(status(), Status::Installing | Status::Ready(_))
+      {
+         offer(release, tell);
       }
    });
 }
@@ -227,7 +283,8 @@ pub fn install() {
    std::thread::spawn(move || {
       let done = loader_dir().and_then(|dir| {
          let plugins = phoenix_runtime::state().ok_or("o2cord has not started yet")?.plugins_dir();
-         apply(&get, &release, &dir, &plugins)
+         let base = if release.debug { DEBUG_RELEASE } else { RELEASE };
+         apply(&|name| get(base, name), &release, &dir, &plugins)
       });
       match done {
          Ok(()) => {
@@ -286,6 +343,7 @@ mod tests {
       newer,
       parse,
       sha256,
+      testers,
    };
 
    /// Stands in for the release: `files` by name.
@@ -314,6 +372,12 @@ mod tests {
       fs::write(dir.join("o2cord.dll"), b"old loader").unwrap();
       fs::write(dir.join("plugins/o2cord-badges.js"), b"old badges").unwrap();
       dir
+   }
+
+   #[test]
+   fn testers_are_the_ids_on_the_list() {
+      assert_eq!(testers(br#"{ "users": ["679448781233848321", "x", 5] }"#), [679_448_781_233_848_321]);
+      assert!(testers(b"<html>").is_empty());
    }
 
    #[test]
