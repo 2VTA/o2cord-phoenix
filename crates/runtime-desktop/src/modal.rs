@@ -1242,6 +1242,8 @@ enum ModalAction {
    CopyCode,
    TogglePreview,
    SubmitInstallUrl,
+   /// o2cord: a plugin's settings, which open on the thread of the press.
+   OpenPlugin(String),
 }
 
 static MODAL_ACTIONS: LazyLock<Mutex<Vec<ModalAction>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -1436,15 +1438,18 @@ unsafe fn modal_press(
    phase: u8,
    hitbox: *const c_void,
    window: *const c_void,
-   _app: *mut u8,
+   app: *mut u8,
 ) {
    let _ = std::panic::catch_unwind(|| {
       if phase != PHASE_BUBBLE || !hovered(hitbox, window) || active_modal().active.is_none() {
          return;
       }
-      if let Some(ModalAction::PageButton(cb)) = lookup_modal_action((data as u64).wrapping_sub(1))
-      {
-         page_work(move || cb());
+      match lookup_modal_action((data as u64).wrapping_sub(1)) {
+         Some(ModalAction::PageButton(cb)) => page_work(move || cb()),
+         Some(ModalAction::OpenPlugin(name)) => {
+            crate::gpui::open_plugin(&name, window.cast_mut(), app.cast());
+         },
+         _ => {},
       }
    });
 }
@@ -1676,7 +1681,7 @@ fn run_action(action: ModalAction, app: *mut c_void) {
    match action {
       ModalAction::Close => close_active(),
       ModalAction::PageButton(cb) => page_work(move || cb()),
-      ModalAction::Switch(_) | ModalAction::Select(_) => {},
+      ModalAction::Switch(_) | ModalAction::Select(_) | ModalAction::OpenPlugin(_) => {},
       ModalAction::CopyCode => {
          if let Some(code) = read_field(app, FieldSlot::Code) {
             match phoenix_ui_desktop::copy(&code) {
@@ -3128,6 +3133,19 @@ fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Optio
 
 /// `text` in `argb`, or without a color of its own when `None`, which takes
 /// the modal's, light or dark with Discord's theme.
+/// o2cord: one line of a console's text.
+fn mono_line(text: &str, argb: Option<u32>, font_px: f32, bold: bool) -> Option<RawDiv> {
+   let mut line = plain_text_div(text, argb, font_px)?;
+   gpui::style_div(&mut line, |s| {
+      s.shared_string(s.at.font_family, SharedString::from_static("Consolas"));
+      s.set(s.at.white_space, WHITE_SPACE_NOWRAP);
+      if let (Some(field), true) = (s.at.font_weight, bold) {
+         s.float(field, 700.0);
+      }
+   });
+   Some(line)
+}
+
 fn plain_text_div(text: &str, argb: Option<u32>, font_px: f32) -> Option<RawDiv> {
    plain_div(gpui::str_to_any(text)?, argb, font_px)
 }
@@ -3802,6 +3820,8 @@ impl Tree<'_> {
          row,
          press,
          picked,
+         border,
+         opens,
       } = &node.kind
       else {
          return None;
@@ -3841,18 +3861,26 @@ impl Tree<'_> {
                },
             );
          }
+         if let Some(border) = border {
+            s.lengths(&s.at.border_widths, gpui_px(1.0));
+            s.hsla(s.at.border_color, argb_to_hsla(0xFF00_0000 | border));
+         }
       });
       if *press {
          let on_event = Arc::clone(self.on_event);
          let key = node.key;
-         let action = register_modal_action(ModalAction::PageButton(Arc::new(move || {
-            on_event(PageEvent::Pressed(key));
-         })));
-         gpui::hover_background(
-            &mut card,
-            &self.id(node),
-            crate::mana_theme::color_to_hsla(pal.text, Some(0.12)),
-         );
+         let action = register_modal_action(match opens {
+            Some(plugin) => ModalAction::OpenPlugin(plugin.clone()),
+            None => ModalAction::PageButton(Arc::new(move || on_event(PageEvent::Pressed(key)))),
+         });
+         // A hover wash would take a filled card's color from under its text.
+         if color.is_none() {
+            gpui::hover_background(
+               &mut card,
+               &self.id(node),
+               crate::mana_theme::color_to_hsla(pal.text, Some(0.12)),
+            );
+         }
          gpui::pointing(&mut card);
          listen_mouse_down(&mut card, (action + 1) as *mut u8, &MODAL_PRESS_VTBL);
       }
@@ -4175,6 +4203,7 @@ impl Tree<'_> {
             gpui::style_div(&mut outer, |s| s.length(s.at.size[0], W_FULL));
             return Some(push_code_box(outer, code, &id, self.page, u64::from(node.key)));
          },
+         TextStyle::Mono { px, bold } => return mono_line(text, argb, f32::from(px), bold),
          TextStyle::Heading => (17.0, argb),
          TextStyle::Label => (12.0, argb.or_else(|| Some(col_muted()))),
          TextStyle::Muted => (13.5, argb.or_else(|| Some(col_muted()))),
