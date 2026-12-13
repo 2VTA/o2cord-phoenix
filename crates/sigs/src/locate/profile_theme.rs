@@ -35,3 +35,25 @@ pub fn profile_theme(ix: &Index<'_>) -> Found<usize> {
       .one("ProfileThemeSurface::render")?;
    Ok(render.start)
 }
+
+/// `BaseUserProfileBanner::render`, `fn(out, self, window, cx)`: the one
+/// function naming the banner's `bannerSrc` and `backgroundColor`.
+pub fn banner_color(ix: &Index<'_>) -> Found<usize> {
+   if ix.isa == Isa::Aarch64 {
+      return Err("arm64 not supported yet".to_owned());
+   }
+   // The names lie together, and the code loads exactly where they start.
+   let names = ix.text(b"widthbannerSrcbackgroundColorcutout");
+   let [at] = names[..] else {
+      return Err(format!("the banner's names are in {} places", names.len()));
+   };
+   // Of those, the render is the one only render closures call.
+   let render = ix
+      .loaders(at..at + 1)
+      .filter(|func| {
+         let callers = func.callers();
+         callers.iter().count() >= 2 && callers.iter().all(|caller| caller.size() <= CLOSURE)
+      })
+      .one("BaseUserProfileBanner::render")?;
+   Ok(render.start)
+}
