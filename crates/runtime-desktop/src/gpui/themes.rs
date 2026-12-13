@@ -617,6 +617,14 @@ const CHOOSE_ART: u32 = 1000;
 const DEFAULT_ART: u32 = 1001;
 const ART_WORDS: u32 = 1002;
 const PREVIEW_ART: u32 = 1003;
+const PAINT_ART: u32 = 1004;
+/// The painting window's controls.
+const ERASER: u32 = 1100;
+const UNDO: u32 = 1101;
+const FILL: u32 = 1102;
+const ERASE_ALL: u32 = 1103;
+const BRUSH: u32 = 1110;
+const COLOR: u32 = 1120;
 
 fn button(key: u32, label: &str) -> PageNode {
    node(key, PageKind::Button {
@@ -637,6 +645,7 @@ fn boot_controls() -> PageNode {
    });
    row.children = vec![
       button(PREVIEW_ART, "Preview"),
+      button(PAINT_ART, "See it big and paint"),
       button(CHOOSE_ART, "Choose a picture or text file"),
       button(DEFAULT_ART, "Use o2cord's picture"),
    ];
@@ -650,6 +659,7 @@ fn boot_controls() -> PageNode {
          style: TextStyle::Label,
          color: None,
       }),
+      art_thumbnail(),
       row,
       node(1013, PageKind::Text {
          text:  "Or write your own words for it:".to_owned(),
@@ -666,6 +676,153 @@ fn boot_controls() -> PageNode {
       }));
    }
    column
+}
+
+/// o2cord: what the loading screen shows now, small.
+fn art_thumbnail() -> PageNode {
+   if let Some((url, wide, high)) = crate::o2crt::shown_picture() {
+      let height = 180_u32.min(high.max(1));
+      return node(1014, PageKind::Picture {
+         url,
+         width: Some((height * wide / high.max(1)).clamp(1, 380)),
+         height,
+         radius: 6,
+      });
+   }
+   let art = crate::o2crt::art_text();
+   crate::o2paint::load(&art);
+   let rows = art.lines().count().clamp(1, 80) as u32;
+   node(1014, PageKind::Art {
+      row:   (190 / rows).clamp(3, 14),
+      paint: false,
+   })
+}
+
+/// o2cord: the window where the picture is painted.
+fn paint_page(tree: u64) -> crate::modal::PageModalSpec {
+   let (color, brush, erase, undo) = crate::o2paint::brush();
+   let mut colors = node(1020, PageKind::Row {
+      gap:   Space::Sm,
+      align: Align::Center,
+      wrap:  true,
+   });
+   colors.children = (0..)
+      .zip(crate::o2paint::COLORS)
+      .map(|(index, value)| {
+         node(COLOR + index, PageKind::Card {
+            width:   Some(28),
+            height:  Some(28),
+            padding: 0,
+            gap:     Space::Xs,
+            align:   Align::Center,
+            radius:  6,
+            color:   Some(value),
+            row:     false,
+            press:   true,
+            picked:  !erase && u32::from(color) == index,
+         })
+      })
+      .collect();
+   let tool = |key: u32, label: &str, on: bool, disabled: bool| {
+      node(key, PageKind::Button {
+         label: label.to_owned(),
+         icon: None,
+         style: if on { ButtonStyle::Primary } else { ButtonStyle::Secondary },
+         active: false,
+         disabled,
+      })
+   };
+   let mut tools = node(1021, PageKind::Row {
+      gap:   Space::Sm,
+      align: Align::Center,
+      wrap:  true,
+   });
+   tools.children = (0..)
+      .zip(crate::o2paint::BRUSHES)
+      .map(|(index, (label, _))| tool(BRUSH + index, label, brush == index as usize, false))
+      .collect();
+   tools.children.extend([
+      tool(ERASER, "Eraser", erase, false),
+      tool(UNDO, "Undo", false, !undo),
+      tool(FILL, "Fill all", false, false),
+      tool(ERASE_ALL, "Erase all", false, false),
+   ]);
+   let rows = crate::o2crt::art_text().lines().count().clamp(1, 80) as f32;
+   let mut root = node(0, PageKind::Column {
+      gap:   Space::Sm,
+      align: Align::Stretch,
+   });
+   root.children = vec![
+      colors,
+      tools,
+      node(1022, PageKind::Art {
+         row:   (crate::o2crt::screen_high() * 0.5 / rows).clamp(5.0, 16.0) as u32,
+         paint: true,
+      }),
+   ];
+   let on_event: Arc<dyn Fn(PageEvent) + Send + Sync> =
+      Arc::new(move |event| paint_event(tree, &event));
+   crate::modal::PageModalSpec {
+      title:    "Paint the loading screen".to_owned(),
+      sections: vec![
+         crate::modal::ModalSection::Tree {
+            page: tree,
+            root,
+            on_event,
+         },
+         crate::modal::ModalSection::Dialog {
+            subtitle: Some("Drag to paint, right button erases. It is saved as you go.".to_owned()),
+            size:     DialogSize::Large,
+         },
+         crate::modal::ModalSection::Footer(vec![crate::modal::ModalButton {
+            label:    "Done".to_owned(),
+            danger:   false,
+            primary:  true,
+            on_press: Arc::new(|| {
+               std::thread::spawn(|| open_settings("o2cord-retro.theme.css".to_owned()));
+            }),
+         }]),
+      ],
+   }
+}
+
+/// The painting window that is open.
+static PAINTING: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+fn open_paint() {
+   std::thread::spawn(|| {
+      match crate::o2crt::show_as_letters() {
+         Ok(true) => phoenix_ui_desktop::toast("Your picture now shows as letters, so it can be painted"),
+         Ok(false) => {},
+         Err(err) => return report(Err(format!("Loading screen: {err}"))),
+      }
+      crate::o2paint::load(&crate::o2crt::art_text());
+      let tree = NEXT_TREE.fetch_add(1, Ordering::Relaxed);
+      crate::modal::refill_page_fields();
+      let shown = crate::modal::open_page(paint_page(tree));
+      *PAINTING.lock().unwrap_or_else(PoisonError::into_inner) = (tree, shown);
+   });
+}
+
+fn paint_event(tree: u64, event: &PageEvent) {
+   use crate::o2paint::Tool;
+   let &PageEvent::Pressed(key) = event else {
+      return;
+   };
+   let choice = match key {
+      ERASER => Tool::Eraser,
+      UNDO => Tool::Undo,
+      FILL => Tool::Fill,
+      ERASE_ALL => Tool::Clear,
+      BRUSH..COLOR => Tool::Brush((key - BRUSH) as usize),
+      COLOR.. => Tool::Color((key - COLOR) as u8),
+      _ => return,
+   };
+   crate::o2paint::choose(&choice);
+   let (open, shown) = *PAINTING.lock().unwrap_or_else(PoisonError::into_inner);
+   if open == tree {
+      crate::modal::replace_page(shown, paint_page(tree));
+   }
 }
 
 /// Draws the dialog drawn as `tree` again, with its boxes filled anew.
@@ -694,6 +851,7 @@ fn boot_art(tree: u64, event: &PageEvent) -> bool {
             }
          });
       },
+      PageEvent::Pressed(PAINT_ART) => open_paint(),
       PageEvent::Pressed(DEFAULT_ART) => {
          crate::o2crt::forget_art();
          redraw(tree);

@@ -2504,6 +2504,20 @@ pub fn placed(left: f32, top: f32) -> Option<RawDiv> {
    Some(placed)
 }
 
+/// o2cord: a box of `width` by `height` pixels in `color`, which what is
+/// [`placed`] in it goes over.
+pub fn sized_box(width: f32, height: f32, color: [f32; 4]) -> Option<RawDiv> {
+   let mut area = raw_div()?;
+   style_div(&mut area, |s| {
+      s.set(s.at.position, POSITION_RELATIVE);
+      s.length(s.at.size[0], gpui_px(width));
+      s.length(s.at.size[1], gpui_px(height));
+      s.float(s.at.flex_shrink, 0.0);
+      s.solid_background(color);
+   });
+   Some(area)
+}
+
 /// o2cord: one line of text.
 pub fn line(text: &str, color: [f32; 4], font_px: f32) -> Option<RawDiv> {
    Builder::new(SYMBOLS.get()?).zoomed().text_line(text, color, font_px)

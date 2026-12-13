@@ -66,6 +66,7 @@ mod message_fade;
 mod modal;
 mod no_tracking;
 mod o2crt;
+mod o2paint;
 mod o2dev;
 mod o2themes;
 mod o2update;
