@@ -69,6 +69,8 @@ mod no_tracking;
 mod o2appicon;
 #[cfg(windows)]
 mod o2music;
+#[cfg(windows)]
+mod o2voice;
 mod o2crt;
 mod o2paint;
 mod o2debug;
@@ -123,6 +125,8 @@ mod channel;
 mod version_info;
 mod views;
 mod voice_flags;
+#[cfg(windows)]
+mod window_controls;
 mod voice_tile;
 #[cfg(any(x86_desktop, arm64_desktop))]
 mod voice_join;
@@ -528,6 +532,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       feature("server_look", || server_look::install(&image, &ix));
       feature("voice_flags", || voice_flags::install(&image, &ix));
       feature("voice_tile", || voice_tile::install(&image, &ix));
+      #[cfg(windows)]
+      feature("window_controls", || window_controls::install(&image, &ix));
       feature("title_buttons", || title_buttons::install(&image, &ix));
    }
    feature("spotify", || spotify::install(&ix));

@@ -506,6 +506,13 @@ fn to_base64(bytes: &[u8]) -> String {
    out
 }
 
+/// Plugins that may be handed to somebody else: not the developer's own, nor those for a few accounts.
+fn shareable() -> Vec<phoenix_runtime::PluginInfo> {
+   let mut plugins = phoenix_runtime::plugins();
+   plugins.retain(|plugin| plugin.name.starts_with("o2cord-") && !plugin.header.private && plugin.header.only.is_empty());
+   plugins
+}
+
 /// Adds the window and picture functions to `phoenix.ui`.
 pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Result<()> {
    if modal::hooked() {
@@ -552,6 +559,50 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
       "appIcon",
       Function::new(ctx.clone(), |address: Option<String>, shape: Opt<String>| {
          crate::o2appicon::apply(address.as_deref(), shape.0.as_deref().unwrap_or("rounded"))
+      })?,
+   )?;
+   // Only o2cord's own PluginShare lists the others and turns them on.
+   if plugin == "o2cord-plugin-share" {
+      let owner = plugin.to_owned();
+      ui.set(
+         "plugins",
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>, name: Opt<String>, on: Opt<bool>| {
+            in_background(&ctx, &owner, move || {
+               if let (Some(name), Some(on)) = (name.0, on.0) {
+                  if shareable().iter().any(|plugin| plugin.name == name) {
+                     phoenix_runtime::set_enabled(&name, on);
+                  }
+               }
+               let list = shareable()
+                  .iter()
+                  .map(|plugin| {
+                     serde_json::json!({
+                        "name": plugin.name,
+                        "title": plugin.header.title.as_ref().unwrap_or(&plugin.name),
+                        "description": plugin.header.description,
+                        "on": plugin.state.is_on(),
+                        "restart": plugin.header.restart,
+                     })
+                  })
+                  .collect::<Vec<_>>();
+               Settlement::Json(Ok(Some(Json::from(list).to_string())))
+            })
+         })?,
+      )?;
+   }
+   #[cfg(windows)]
+   ui.set(
+      "windowButtons",
+      Function::new(ctx.clone(), |look: Option<String>| {
+         let look = look.and_then(|look| serde_json::from_str(&look).ok());
+         crate::window_controls::set(look)
+      })?,
+   )?;
+   #[cfg(windows)]
+   ui.set(
+      "voice",
+      Function::new(ctx.clone(), |what: String, value: Opt<String>| {
+         crate::o2voice::run(&what, value.0.as_deref().unwrap_or_default())
       })?,
    )?;
    #[cfg(windows)]

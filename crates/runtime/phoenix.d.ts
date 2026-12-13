@@ -923,9 +923,11 @@ declare namespace Phoenix {
       op: Op,
       handler: (payload: GatewaySendPayloads[Op]) => GatewaySendPayloads[Op] | false | void
     ): Remover;
+    /// o2cord: `line` stands for the connection the frame goes over: each signed in account has
+    /// its own, until it reconnects.
     onSend<P = unknown>(
       op: number,
-      handler: (payload: P) => P | false | void
+      handler: (payload: P, line: string) => P | false | void
     ): Remover;
   }
 
@@ -1892,6 +1894,17 @@ declare namespace Phoenix {
     /// `chooseSound`) or a link straight to one; the answer is `"playing"`, `"paused"`, `""` for
     /// nothing, or why it could not. Windows only.
     music?(action: "play" | "pause" | "resume" | "stop" | "volume" | "state", from?: string, volume?: number, repeat?: boolean): string;
+    /// o2cord: changes your voice in calls. `set` takes the voice and its sliders as JSON, `record`
+    /// and `test` take `"on"` or `"off"`, `state` nothing. The answer is JSON: `hearing` (Discord
+    /// is recording through it), `testing`, `recording`, `playing` and `rejoin` (the call has to be
+    /// joined again). Windows only.
+    voice?(what: "set" | "record" | "test" | "state", value?: string): string;
+    /// o2cord: pictures on the window's minimize, maximize and close buttons, as JSON: an address
+    /// for each (empty for Discord's icon), `size` in pixels, `hover` (1.2 for a fifth larger under
+    /// the mouse), `offset` pixels down and `dim`; or `null` for Discord's own. Windows only.
+    windowButtons?(look: string | null): boolean;
+    /// o2cord: the plugins that may be shared, after turning `name` on or off. Only for PluginShare.
+    plugins?(name?: string, on?: boolean): Promise<{ name: string; title: string; description?: string; on: boolean; restart: boolean }[]>;
     /// o2cord: asks for a sound file on this PC and resolves to its path, or `null`.
     chooseSound?(title?: string): Promise<string | null>;
     /// o2cord: keeps the picture in a `data:` address like `choosePicture` does.

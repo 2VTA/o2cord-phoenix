@@ -104,6 +104,8 @@ pub mod video;
 pub mod views;
 #[cfg(desktop_locators)]
 pub mod voice_flags;
+#[cfg(desktop_locators)]
+pub mod window_controls;
 pub mod voice_tile;
 #[cfg(desktop_locators)]
 pub mod voice_join;
@@ -1150,6 +1152,18 @@ pub const LOCATORS: &[Locator] = &[
             hookable(ix, found.row)?,
             hookable(ix, found.tile)?
          ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "window buttons",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            return Ok("arm64 not supported yet".to_owned());
+         }
+         let found = window_controls::window_controls(ix)?;
+         Ok(format!("row {}, button {}", hookable(ix, found.row)?, hookable(ix, found.button)?))
       },
    },
    #[cfg(desktop_locators)]

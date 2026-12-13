@@ -146,7 +146,10 @@ impl Engine {
          let mut replaced = false;
          for (plugin, function) in hooks {
             restart_budget(&ctx);
-            match function.call::<_, Value<'_>>((payload.clone(),)).catch(&ctx) {
+            match function
+               .call::<_, Value<'_>>((payload.clone(), format!("{:x}", gateway::line())))
+               .catch(&ctx)
+            {
                Ok(result) if result.as_bool() == Some(false) => {
                   return gateway::SendAction::Drop;
                },

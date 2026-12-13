@@ -313,6 +313,21 @@ struct FrameOp {
 /// they left.
 #[must_use]
 pub fn observe_send(frame_json: &str) -> SendAction {
+   observe_send_on(0, frame_json)
+}
+
+thread_local! {
+   static LINE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// o2cord: which connection the frame being sent goes over. Each signed in account has its own.
+pub(crate) fn line() -> usize {
+   LINE.get()
+}
+
+/// [`observe_send`] for a frame of the connection `line` stands for.
+pub fn observe_send_on(line: usize, frame_json: &str) -> SendAction {
+   LINE.set(line);
    if SEND_HOOK_COUNT.load(Ordering::Acquire) == 0 || IN_JS.get() {
       return SendAction::Pass;
    }

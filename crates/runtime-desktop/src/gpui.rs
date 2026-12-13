@@ -2568,6 +2568,24 @@ pub fn picture_any(source: &str, width: f32, height: f32, moving: bool) -> Optio
    image_sized(source, width, height, gpui_px(0.0), OBJECT_FIT_CONTAIN, name)
 }
 
+/// o2cord: the picture at `source` as large as its box, keeping its shape, named so a GIF moves.
+pub fn contained_any(source: &str) -> Option<RawAnyElement> {
+   let name = intern_str(&format!("o2cord-contained:{source}"));
+   image_sized(source, W_FULL, W_FULL, gpui_px(0.0), OBJECT_FIT_CONTAIN, Some(name))
+}
+
+/// o2cord: a layer over the whole box it goes in, with what it holds in the middle.
+pub fn filling() -> Option<RawDiv> {
+   const CENTER: u8 = 4;
+   let mut filling = flex(raw_div()?)?;
+   style_div(&mut filling, |s| {
+      fill(s);
+      s.set(s.at.align_items, CENTER);
+      s.set(s.at.justify_content, CENTER);
+   });
+   Some(filling)
+}
+
 /// A box as large as the one it goes in, for layers and what goes over them.
 pub fn whole() -> Option<RawDiv> {
    let mut whole = raw_div()?;

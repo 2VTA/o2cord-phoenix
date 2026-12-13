@@ -31,7 +31,7 @@ use sha2::{
 };
 
 /// Raise with every public release, together with the release's `update.json`.
-pub const BUILD: u64 = 5;
+pub const BUILD: u64 = 6;
 
 const RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/latest/download/";
 /// The testers' release: a pre-release, so it is never the latest one.

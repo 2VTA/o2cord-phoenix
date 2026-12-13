@@ -16,7 +16,7 @@ use std::{
 use phoenix_hook::image::Image;
 use phoenix_runtime::gateway::{
    SendAction,
-   observe_send,
+   observe_send_on,
 };
 use phoenix_sigs::locate::gateway::{
    self,
@@ -130,7 +130,7 @@ unsafe extern "C" fn start_send_detour(
          if !text.trim_start().starts_with('{') {
             return;
          }
-         match observe_send(text) {
+         match observe_send_on(this.addr(), text) {
             SendAction::Pass => {},
             SendAction::Drop => {
                // SAFETY: msg.payload is owned by start_send and will not be forwarded.
