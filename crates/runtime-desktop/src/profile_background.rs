@@ -125,7 +125,11 @@ unsafe fn draw(surface: *mut u8, cx: usize) {
          place,
       })
    });
+   // Shaded as in o2cord.
    let Some(picture) = picture else { return };
+   let Some(picture) = gpui::with_app(ptr::with_exposed_provenance_mut(cx), || crate::o2crt::shaded(picture)) else {
+      return;
+   };
    let content = ptr::with_exposed_provenance_mut::<RawAnyElement>(at);
    // SAFETY: the vector has room for one more, so its elements move up by one
    // and the first slot takes the picture, which the vector then owns.
