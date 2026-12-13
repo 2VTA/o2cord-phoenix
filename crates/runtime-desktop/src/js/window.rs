@@ -505,6 +505,31 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
          crate::o2appicon::apply(address.as_deref(), shape.0.as_deref().unwrap_or("rounded"))
       })?,
    )?;
+   #[cfg(windows)]
+   {
+      ui.set(
+         "music",
+         Function::new(ctx.clone(), |action: String, from: Opt<String>, volume: Opt<f64>, repeat: Opt<bool>| {
+            crate::o2music::run(
+               &action,
+               from.0.as_deref().unwrap_or_default(),
+               volume.0.unwrap_or(0.5),
+               repeat.0.unwrap_or(true),
+            )
+         })?,
+      )?;
+      let owner = plugin.to_owned();
+      ui.set(
+         "chooseSound",
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>, title: Opt<String>| {
+            let title = title.0.unwrap_or_else(|| "Choose a song".to_owned());
+            in_background(&ctx, &owner, move || {
+               let file = crate::server_look::ask_for(&title, "Sounds\0*.mp3;*.wav;*.ogg;*.m4a;*.aac;*.flac\0\0");
+               Settlement::Json(Ok(file.map(|file| Json::from(file.to_string_lossy().into_owned()).to_string())))
+            })
+         })?,
+      )?;
+   }
    ui.set(
       "keepPicture",
       Function::new(ctx.clone(), |data: String| {

@@ -67,6 +67,8 @@ mod modal;
 mod no_tracking;
 #[cfg(windows)]
 mod o2appicon;
+#[cfg(windows)]
+mod o2music;
 mod o2crt;
 mod o2paint;
 mod o2debug;
