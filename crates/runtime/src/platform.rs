@@ -405,6 +405,12 @@ pub enum ButtonStyle {
 
 #[derive(Clone, Debug)]
 pub enum PageKind {
+   /// o2cord: the loading screen's picture, its rows `row` pixels high. With
+   /// `paint` a brush works on it.
+   Art {
+      row:   u32,
+      paint: bool,
+   },
    Row {
       gap:   Space,
       align: Align,

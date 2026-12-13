@@ -218,6 +218,8 @@ const OWN: &str = "o2cord/boot/";
 
 enum Row {
    Text(String),
+   /// Painted: each piece with its colour, or the theme's.
+   Runs(Vec<(String, Option<u32>)>),
    Picture { source: String, width: f32, height: f32, moving: bool },
 }
 
@@ -343,11 +345,7 @@ fn boot() -> Boot {
          moving: *moving,
       })
    });
-   let art = match (&shown, &own) {
-      (Some(_), _) => None,
-      (None, Some((path, _))) => image::open(path).ok().map(|picture| letters(&picture)),
-      (None, None) => std::fs::read_to_string(file(WORDS_FILE)).ok(),
-   };
+   let art = shown.is_none().then(art_text);
    let mut rows = Vec::new();
    let mut at = 0.0;
    let mut add = |row: Row, step: f32| {
@@ -379,8 +377,15 @@ fn boot() -> Boot {
          add(picture, TEXT_STEP);
       },
       None => {
-         for line in art.as_deref().unwrap_or(ART).lines().take(120) {
-            add(text(line.trim_end()), ART_STEP);
+         let art = art.unwrap_or_default();
+         let paint = crate::o2paint::saved(&art);
+         for (at, line) in art.lines().take(120).enumerate() {
+            let line = line.trim_end();
+            let row = match paint.as_ref().and_then(|paint| paint.get(at)) {
+               Some(spots) if !line.is_empty() => Row::Runs(crate::o2paint::runs(line, spots)),
+               _ => text(line),
+            };
+            add(row, ART_STEP);
          }
       },
    }
@@ -394,6 +399,45 @@ fn boot() -> Boot {
       size,
       hold: if moving { HOLD_MOVING } else { HOLD },
    }
+}
+
+/// The letters in the middle of the loading screen: one's own picture or
+/// words, or o2cord's picture.
+pub fn art_text() -> String {
+   let own = match own_picture() {
+      Some((path, _)) => image::open(path).ok().map(|picture| letters(&picture)),
+      None => std::fs::read_to_string(file(WORDS_FILE)).ok(),
+   };
+   own.unwrap_or_else(|| ART.to_owned())
+}
+
+/// The window's height, as the last render saw it.
+pub fn screen_high() -> f32 {
+   HEIGHT.load(Ordering::Relaxed) as f32
+}
+
+/// One's own picture's address and size, when it shows as itself.
+pub fn shown_picture() -> Option<(String, u32, u32)> {
+   let (path, _) = own_picture().filter(|_| as_picture())?;
+   let (wide, high) = image::image_dimensions(&path).ok()?;
+   let kind = path.extension()?.to_str()?;
+   let written = std::fs::metadata(&path)
+      .and_then(|meta| meta.modified())
+      .ok()
+      .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+      .map_or(0, |since| since.as_secs());
+   Some((format!("{OWN}{written}.{kind}"), wide, high))
+}
+
+/// Shows one's own picture as letters from now on, which can be painted.
+pub fn show_as_letters() -> Result<bool, String> {
+   if shown_picture().is_none() {
+      return Ok(false);
+   }
+   let mut picked = mana_theme::theme_settings(RETRO);
+   picked.insert("art".to_owned(), serde_json::Value::String("Letters".to_owned()));
+   mana_theme::set_theme_settings(RETRO, picked)?;
+   Ok(true)
 }
 
 /// `picture` as braille characters, each a block of 2 by 4 dots, lit where it
@@ -584,6 +628,14 @@ fn boot_layer(whole: &mut RawDiv) -> Option<()> {
       }
       match row {
          Row::Text(line) => column = gpui::push_div(column, gpui::line(line, text, boot.size)?),
+         Row::Runs(runs) => {
+            let mut line = gpui::h_row(0.0, false)?;
+            for (piece, color) in runs {
+               let color = color.map_or(text, |color| gpui::argb_to_hsla(0xFF00_0000 | color));
+               line = gpui::push_div(line, gpui::line(piece, color, boot.size)?);
+            }
+            column = gpui::push_div(column, line);
+         },
          Row::Picture { source, width, height, moving } => {
             let mut picture = gpui::picture_any(source, *width, *height, *moving)?;
             gpui::push_any(&mut column, &mut picture);

@@ -3756,6 +3756,7 @@ impl Tree<'_> {
          PageKind::Icon(IconSpec::Url(url)) => image_div(url, 20, 20),
          PageKind::Image { url, width, height } => image_div(url, *width, *height),
          PageKind::Card { .. } => self.card(node),
+         PageKind::Art { row, paint } => crate::o2paint::draw(*row, *paint),
          PageKind::Picture {
             url,
             width,
