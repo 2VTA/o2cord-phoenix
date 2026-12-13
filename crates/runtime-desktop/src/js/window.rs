@@ -286,6 +286,23 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
          _ => DialogSize::Large,
       },
    });
+   let art = options.get("art").and_then(|art| {
+      let url = text(art, "url");
+      (url.starts_with("https://"))
+         .then(|| {
+            let overlap = whole(art, "overlap").unwrap_or(30);
+            Some((url, whole(art, "width")?, whole(art, "height")?, overlap))
+         })
+         .flatten()
+   });
+   let avatar = options.get("avatar").and_then(|avatar| {
+      let url = text(avatar, "url");
+      url.starts_with("https://")
+         .then(|| (url, avatar.get("online").and_then(Json::as_bool)))
+   });
+   if art.is_some() || avatar.is_some() {
+      sections.push(ModalSection::Adorn { art, avatar });
+   }
    let buttons = options
       .get("footer")
       .and_then(Json::as_array)

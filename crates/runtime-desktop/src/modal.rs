@@ -200,6 +200,15 @@ pub enum ModalSection {
       subtitle: Option<String>,
       size:     DialogSize,
    },
+   /// o2cord: pictures of a plugin's dialog outside its body.
+   Adorn {
+      /// Drawn standing on the dialog's top edge: address, width, height and
+      /// how far down over the edge it reaches.
+      art:    Option<(String, u32, u32, u32)>,
+      /// A round picture ahead of the title, with a green or gray dot when
+      /// whether it is online is known.
+      avatar: Option<(String, Option<bool>)>,
+   },
    Code {
       title:     Option<String>,
       text:      String,
@@ -3142,6 +3151,59 @@ fn pixels(length: impl std::borrow::Borrow<u32>) -> u64 {
    gpui_px(f32::from(u16::try_from(*length.borrow()).unwrap_or(u16::MAX)))
 }
 
+/// o2cord: see [`ModalSection::Adorn`]. Both sit over `card`, which is as large
+/// as the dialog.
+fn adorn(
+   mut card: RawDiv,
+   art: Option<&(String, u32, u32, u32)>,
+   avatar: Option<&(String, Option<bool>)>,
+) -> RawDiv {
+   let place = |top: f32, left: f32, width: u64| {
+      let mut holder = gpui::raw_div()?;
+      gpui::style_div(&mut holder, |s| {
+         let [up, _, _, side] = s.at.inset;
+         s.set(s.at.position, POSITION_ABSOLUTE);
+         s.length(up, gpui_px(top));
+         s.length(side, gpui_px(left));
+         s.length(s.at.size[0], width);
+         s.set(s.at.display, DISPLAY_FLEX);
+         s.set(s.at.justify_content, ALIGN_CENTER);
+      });
+      Some(holder)
+   };
+   if let Some((url, width, height, overlap)) = art
+      && let Some(holder) = place(
+         f32::from(u16::try_from(*overlap).unwrap_or(0))
+            - f32::from(u16::try_from(*height).unwrap_or(0)),
+         0.0,
+         W_FULL,
+      )
+      && let Some(picture) = picture_div(url, Some(*width), *height, 0)
+   {
+      card = gpui::push_div(card, gpui::push_div(holder, picture));
+   }
+   if let Some((url, online)) = avatar {
+      if let Some(holder) = place(20.0, 24.0, gpui_px(32.0))
+         && let Some(picture) = picture_div(url, Some(32), 32, 16)
+      {
+         card = gpui::push_div(card, gpui::push_div(holder, picture));
+      }
+      if let Some(online) = online
+         && let Some(mut dot) = place(40.0, 44.0, gpui_px(14.0))
+      {
+         gpui::style_div(&mut dot, |s| {
+            s.length(s.at.size[1], gpui_px(14.0));
+            s.lengths(&s.at.corner_radii, gpui_px(7.0));
+            s.solid_background(argb_to_hsla(if *online { 0xFF23_A55A } else { 0xFF80_848E }));
+            s.lengths(&s.at.border_widths, gpui_px(3.0));
+            s.hsla(s.at.border_color, argb_to_hsla(0xFF1A_1A1E));
+         });
+         card = gpui::push_div(card, dot);
+      }
+   }
+   card
+}
+
 /// o2cord: see [`PageKind::Picture`].
 fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Option<RawDiv> {
    let mut image = gpui::cover_any(
@@ -3485,7 +3547,7 @@ fn build_page_body(
             block = gpui::push_div(block, row);
             body = gpui::push_div(body, block);
          },
-         ModalSection::Footer(_) | ModalSection::Dialog { .. } => {},
+         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Adorn { .. } => {},
          ModalSection::Text { title, text } => {
             let mut block = titled_block(6.0, None, title.as_deref())?;
             for line in text.lines() {
@@ -4459,6 +4521,16 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
       make_modal_button(id, label, variant, BtnSize::Medium, action)
    };
 
+   let adorned = match &modal_snapshot {
+      Snapshot::Page(spec) => spec.sections.iter().find_map(|section| {
+         match section {
+            ModalSection::Adorn { art, avatar } => Some((art.clone(), avatar.clone())),
+            _ => None,
+         }
+      }),
+      _ => None,
+   };
+
    let (title, subtitle, size_code, body_opt, footer_buttons): (
       String,
       Option<String>,
@@ -4483,9 +4555,9 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          });
          // A page with a main action closes on Cancel left of it, as Discord's
          // own dialogs do; others close on Close, rightmost. A plugin's dialog
-         // has the footer it built, or Close.
+         // has the footer it built, and closes from the header's X.
          let dialog = frame.is_none() && buttons.iter().any(|button| button.primary);
-         let close = !dialog && (frame.is_none() || buttons.is_empty());
+         let close = !dialog && frame.is_none();
          let mut footer = Vec::new();
          if dialog {
             footer.extend(footer_button(
@@ -4799,6 +4871,9 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
    };
    if !gpui::push_any(&mut card, &mut wrapped) {
       return None;
+   }
+   if let Some((art, avatar)) = adorned {
+      card = adorn(card, art.as_ref(), avatar.as_ref());
    }
    if interactive {
       on_mouse_down(&mut scrim, &SCRIM_PRESS_VTBL);
