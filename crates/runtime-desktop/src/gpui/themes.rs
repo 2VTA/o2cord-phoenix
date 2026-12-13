@@ -1014,7 +1014,7 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
          b,
          "Themes",
          cards,
-         if crate::o2dev::is_dev() {
+         if crate::o2dev::shows_tools() {
             "Import a .theme.css file or link, or put one in the themes folder."
          } else {
             "o2cord's themes are added with updates."
@@ -1037,7 +1037,7 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
    }
    let mut actions = b.h_row(6.0, false);
    // o2cord: adding files is the developer's; others pick among o2cord's.
-   for (id, label, variant, action) in if crate::o2dev::is_dev() { &[
+   for (id, label, variant, action) in if crate::o2dev::shows_tools() { &[
       (
          "sunbird-theme-import-file",
          "+ File",
@@ -1115,14 +1115,16 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
    {
       controls = b.push_div(controls, gear);
    }
-   controls = b.push_button(
-      controls,
-      &format!("sunbird-theme-delete-{}", theme.file),
-      "Delete",
-      BtnVariant::Critical,
-      BtnSize::Small,
-      Action::DeleteTheme(theme.file.clone()),
-   );
+   if crate::o2dev::shows_tools() {
+      controls = b.push_button(
+         controls,
+         &format!("sunbird-theme-delete-{}", theme.file),
+         "Delete",
+         BtnVariant::Critical,
+         BtnSize::Small,
+         Action::DeleteTheme(theme.file.clone()),
+      );
+   }
    if supported {
       controls = b.push_div(
          controls,

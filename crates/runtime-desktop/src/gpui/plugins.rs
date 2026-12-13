@@ -95,7 +95,7 @@ pub(super) fn open_folder() {
 fn toolbar_actions(b: &Builder) -> RawDiv {
    let mut actions = b.h_row(6.0, false);
    // o2cord: installing files and the bulk switches are the developer's.
-   if !crate::o2dev::is_dev() {
+   if !crate::o2dev::shows_tools() {
       return actions;
    }
    actions = b.push_button(
