@@ -517,6 +517,11 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
    }
    #[cfg(windows)]
    ui.set(
+      "resendVoice",
+      Function::new(ctx.clone(), |deafened: bool| crate::gpui_shortcuts::resend_voice(deafened))?,
+   )?;
+   #[cfg(windows)]
+   ui.set(
       "appIcon",
       Function::new(ctx.clone(), |address: Option<String>, shape: Opt<String>| {
          crate::o2appicon::apply(address.as_deref(), shape.0.as_deref().unwrap_or("rounded"))

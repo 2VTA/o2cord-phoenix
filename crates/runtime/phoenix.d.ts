@@ -1870,6 +1870,9 @@ declare namespace Phoenix {
     /// which works wherever the picture of a person, banner or window is, or `null` when nothing
     /// was picked.
     choosePicture?(title?: string): Promise<string | null>;
+    /// o2cord: makes Discord send your voice state (gateway op 4) again, by switching mute and back,
+    /// or deafen when you are `deafened`. Windows only.
+    resendVoice?(deafened: boolean): void;
     /// o2cord: the picture at `address` (from `choosePicture`) on Discord's window and taskbar
     /// button, or Discord's own icon back with `null`. Windows only.
     appIcon?(address: string | null, shape?: "square" | "rounded" | "circle"): boolean;

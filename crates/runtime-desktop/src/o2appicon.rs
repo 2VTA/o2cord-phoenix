@@ -45,18 +45,22 @@ use windows::{
       Foundation::{
          HWND,
          LPARAM,
+         POINT,
          TRUE,
          WPARAM,
       },
+      Graphics::Gdi::ScreenToClient,
       UI::WindowsAndMessaging::{
          CreateIconFromResourceEx,
          EnumWindows,
+         GetCursorPos,
          GetWindowThreadProcessId,
          ICON_BIG,
          ICON_SMALL,
          IsWindowVisible,
          LR_DEFAULTCOLOR,
          PostMessageW,
+         WM_MOUSEMOVE,
          WM_SETICON,
       },
    },
@@ -198,6 +202,21 @@ fn windows_now() -> Vec<isize> {
    // SAFETY: the listing ends before `found` does.
    let _ = unsafe { EnumWindows(Some(list), LPARAM((&raw mut found) as isize)) };
    found
+}
+
+/// Tells Discord's windows the pointer moved to where it already is, so they handle an input.
+pub fn nudge() {
+   for window in windows_now() {
+      let window = HWND(window as *mut _);
+      let mut at = POINT::default();
+      // SAFETY: `at` is this call's own, and the message is posted, not waited on.
+      unsafe {
+         if GetCursorPos(&raw mut at).is_ok() && ScreenToClient(window, &raw mut at).as_bool() {
+            let place = (at.x as u16 as isize) | ((at.y as u16 as isize) << 16);
+            let _ = PostMessageW(Some(window), WM_MOUSEMOVE, WPARAM(0), LPARAM(place));
+         }
+      }
+   }
 }
 
 /// Gives `window` the app id and icon file of `made`, or takes them back off. The values go

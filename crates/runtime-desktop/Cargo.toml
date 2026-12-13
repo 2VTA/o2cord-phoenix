@@ -27,7 +27,7 @@ libc = { workspace = true }
 
 # o2cord: plays the songs on profiles with Windows' own player
 [target.'cfg(windows)'.dependencies]
-windows = { features = [ "Foundation", "Media_Core", "Media_Playback", "Storage_Streams", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging" ], version = "0.62" }
+windows = { features = [ "Foundation", "Media_Core", "Media_Playback", "Storage_Streams", "Win32_Graphics_Gdi", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging" ], version = "0.62" }
 
 # o2cord: reads a picture chosen for the loading screen
 [target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies.image]

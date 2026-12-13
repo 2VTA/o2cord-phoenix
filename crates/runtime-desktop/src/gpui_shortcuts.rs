@@ -7,6 +7,7 @@ use std::{
       OnceLock,
       atomic::{
          AtomicPtr,
+         AtomicU8,
          Ordering,
       },
    },
@@ -63,6 +64,16 @@ pub fn ready() -> bool {
 /// `window` and `app` are the live `&mut Window` and `&mut App` of a GPUI
 /// listener running on the UI thread.
 pub unsafe fn press(window: *mut c_void, app: *mut c_void, key: &'static [u8; 1]) -> bool {
+   // SAFETY: the caller's.
+   unsafe { press_with(window, app, key, false) }
+}
+
+/// [`press`], with Shift held too when `shift`.
+///
+/// # Safety
+///
+/// As [`press`].
+unsafe fn press_with(window: *mut c_void, app: *mut c_void, key: &'static [u8; 1], shift: bool) -> bool {
    /// `Option<String>::None`: a capacity past `isize::MAX`.
    const NONE: usize = 1 << 63;
    let (Some(&original), Some(layout)) = (ORIGINAL.get(), KEY_DOWN.get()) else {
@@ -83,6 +94,7 @@ pub unsafe fn press(window: *mut c_void, app: *mut c_void, key: &'static [u8; 1]
    } else {
       layout.control
    }] = 1;
+   event[layout.shift] = u8::from(shift);
    // SAFETY: a key-down laid out as the locator verified, which the
    // dispatcher takes and drops; the caller vouches for `window` and `app`.
    let (_, handled) = unsafe { original(window, event.as_mut_ptr(), app) };
@@ -104,6 +116,51 @@ fn alt_gr() -> bool {
 /// GPUI holds that frame's mouse listeners, and the redraw panics.
 pub fn press_after_input(key: &'static [u8; 1]) {
    AFTER.store(ptr::from_ref(key).cast_mut(), Ordering::Relaxed);
+}
+
+/// o2cord: the voice shortcut to press once the next input is handled: 0, or
+/// [`MUTE`] or [`DEAFEN`].
+static VOICE: AtomicU8 = AtomicU8::new(0);
+const MUTE: u8 = 1;
+const DEAFEN: u8 = 2;
+
+/// o2cord: makes Discord tell its servers about your voice again, by switching
+/// mute (or, when you are deafened, deafen) and back, as o2cord's FakeVoice
+/// does. Both leave you as you were.
+#[cfg(windows)]
+pub fn resend_voice(deafened: bool) {
+   static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+   let which = if deafened { DEAFEN } else { MUTE };
+   std::thread::spawn(move || {
+      let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+      if !press_voice(which) {
+         // Never half done: the first press is called off.
+         if VOICE.swap(0, Ordering::SeqCst) != 0 {
+            log::warn!("gpui shortcuts: Discord took no input, voice not sent again");
+            return;
+         }
+      }
+      // Apart, or Discord may see one change that undid itself and send nothing.
+      std::thread::sleep(std::time::Duration::from_millis(300));
+      if !press_voice(which) {
+         log::warn!("gpui shortcuts: the second voice press waits for the next input");
+      }
+   });
+}
+
+/// Leaves `which` for the next input, and gives Discord one. Returns whether it
+/// was pressed within two seconds.
+#[cfg(windows)]
+fn press_voice(which: u8) -> bool {
+   VOICE.store(which, Ordering::SeqCst);
+   for _ in 0..40 {
+      crate::o2appicon::nudge();
+      std::thread::sleep(std::time::Duration::from_millis(50));
+      if VOICE.load(Ordering::SeqCst) == 0 {
+         return true;
+      }
+   }
+   false
 }
 
 unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool, bool) {
@@ -195,6 +252,15 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
       if let Some(key) = after.as_ref() {
          press(window, app, key);
       }
+   }
+   let key = match VOICE.swap(0, Ordering::SeqCst) {
+      MUTE => Some(b"m"),
+      DEAFEN => Some(b"d"),
+      _ => None,
+   };
+   if let Some(key) = key {
+      // SAFETY: as above.
+      unsafe { press_with(window, app, key, true) };
    }
    result
 }
