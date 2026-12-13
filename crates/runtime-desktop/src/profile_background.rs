@@ -12,6 +12,7 @@ use std::{
       self,
       AssertUnwindSafe,
    },
+   cell::Cell,
    ptr,
    sync::OnceLock,
 };
@@ -45,7 +46,57 @@ const CARD: f32 = 640.0 / 300.0;
 
 static ORIGINAL: OnceLock<RenderFn> = OnceLock::new();
 
+/// The banner's color, as its render reads it: four `f32`, the last one how
+/// solid it is.
+const FILL: usize = 0x50;
+
+type FillFn = unsafe extern "C" fn(usize, usize, usize, usize) -> usize;
+
+static FILL_ORIGINAL: OnceLock<FillFn> = OnceLock::new();
+
+thread_local! {
+   /// Whether the profile being drawn has a picture behind it. A surface
+   /// renders just before what is on it.
+   static PICTURED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Phoenix fills the banner with a color even under a see-through picture:
+/// over a profile's picture that color is made see-through too.
+fn install_fill(image: &Image<'static>, ix: &Index<'_>) {
+   let located = crate::located::get("profile_theme::banner_color", || {
+      profile_theme::banner_color(ix)
+   });
+   let hooked = located.and_then(|render| {
+      // SAFETY: the banner color's render, whose arguments the detour forwards
+      // unchanged.
+      let original = unsafe { image.hook_entry(render, fill_detour as *const () as usize) }
+         .map_err(|err| err.to_string())?;
+      // SAFETY: the trampoline keeps the render's signature.
+      let _ = FILL_ORIGINAL.set(unsafe { std::mem::transmute::<usize, FillFn>(original) });
+      Ok(render)
+   });
+   match hooked {
+      Ok(render) => log::info!("profile background: hooked the banner color @ {render:#x}"),
+      Err(err) => log::warn!("profile background: {err}, banners keep their color"),
+   }
+}
+
+unsafe extern "C" fn fill_detour(out: usize, this: usize, window: usize, cx: usize) -> usize {
+   if PICTURED.get() {
+      // SAFETY: the live component this render was called on.
+      unsafe {
+         let color = ptr::with_exposed_provenance_mut::<[f32; 4]>(this + FILL);
+         let [hue, saturation, lightness, _] = color.read_unaligned();
+         color.write_unaligned([hue, saturation, lightness, 0.0]);
+      }
+   }
+   let original = FILL_ORIGINAL.get().expect("set before the hook runs");
+   // SAFETY: the original's own arguments.
+   unsafe { original(out, this, window, cx) }
+}
+
 pub fn install(image: &Image<'static>, ix: &Index<'_>) {
+   install_fill(image, ix);
    let located = crate::located::get("profile_theme::profile_theme", || {
       profile_theme::profile_theme(ix)
    });
@@ -93,6 +144,7 @@ unsafe fn colors(surface: *const u8) -> Option<[u32; 2]> {
 
 /// Puts the picture first in the content of the surface at `surface`.
 unsafe fn draw(surface: *mut u8, cx: usize) {
+   PICTURED.set(false);
    // SAFETY: a live component.
    let Some([primary, secondary]) = (unsafe { colors(surface) }) else {
       return;
@@ -133,5 +185,6 @@ unsafe fn draw(surface: *mut u8, cx: usize) {
       ptr::copy(content, content.add(1), count);
       content.write(picture);
       surface.add(CONTENT).cast::<usize>().add(2).write_unaligned(count + 1);
+      PICTURED.set(true);
    }
 }
