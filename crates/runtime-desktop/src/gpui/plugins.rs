@@ -65,8 +65,12 @@ pub(super) fn render_tab(
    };
    let (root, query) = super::page::toolbar(b, root, search, &dropdown, toolbar_actions(b));
 
+   // o2cord: the developer's own are on the debug o2 tab instead.
+   let plugins: Vec<&PluginInfo> =
+      plugins.iter().filter(|plugin| !(plugin.header.private && crate::o2dev::is_dev())).collect();
    let cards = plugins
       .iter()
+      .copied()
       .filter(|plugin| {
          ui.filter.keeps(plugin)
             && matches_query(plugin.header.title.as_ref().unwrap_or(&plugin.name), plugin.header.description.as_deref(), &query)
@@ -79,6 +83,16 @@ pub(super) fn render_tab(
       "No plugins match the current filters."
    };
    b.push_div(root, grid(b, "Plugins", cards, empty))
+}
+
+/// o2cord: debug o2, the developer's private plugins.
+pub(super) fn render_debug_tab(b: &Builder, root: RawDiv, plugins: &[PluginInfo]) -> RawDiv {
+   let cards = plugins
+      .iter()
+      .filter(|plugin| plugin.header.private)
+      .map(|plugin| card(b, plugin))
+      .collect();
+   b.push_div(root, grid(b, "debug o2", cards, "No private plugins on this PC."))
 }
 
 /// Shows Sunbird's plugins folder in the file manager. The opener waits for

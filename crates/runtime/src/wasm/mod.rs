@@ -678,6 +678,7 @@ impl Host {
          default_off: manifest.enabled == Some(false),
          min_sunbird: manifest.min_sunbird,
          restart:     manifest.restart,
+         private: false,
       };
       let token = token();
       let plugin = Arc::new(Plugin {
