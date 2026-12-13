@@ -24,7 +24,7 @@ use phoenix_runtime::{
    store,
 };
 
-const STEP: Duration = Duration::from_millis(150);
+const STEP: Duration = Duration::from_millis(60);
 
 pub fn install() {
    let started = thread::Builder::new()
