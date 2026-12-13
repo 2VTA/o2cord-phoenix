@@ -342,6 +342,9 @@ pub struct Header {
    /// `// @restart`, for plugins whose switch and settings apply only after
    /// Discord restarts.
    pub restart:     bool,
+   /// o2cord: `// @private`, the developer's own plugins, listed on the debug
+   /// o2 tab and nowhere else.
+   pub private:     bool,
 }
 
 impl Header {
@@ -372,6 +375,7 @@ impl From<&str> for Header {
             "enabled" => header.default_off = value == "false",
             "min-sunbird" => header.min_sunbird = Some(value.to_owned()),
             "restart" => header.restart = value != "false",
+            "private" => header.private = value != "false",
             _ => {},
          }
       }

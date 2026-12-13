@@ -402,15 +402,18 @@ pub enum Tab {
    Catalog,
    General,
    Updater,
+   /// o2cord: the developer's private plugins.
+   Debug,
 }
 
 impl Tab {
-   pub(crate) const ALL: [Self; 5] = [
+   pub(crate) const ALL: [Self; 6] = [
       Self::General,
       Self::Plugins,
       Self::Themes,
       Self::Catalog,
       Self::Updater,
+      Self::Debug,
    ];
 
    pub(crate) const fn title(self) -> &'static str {
@@ -420,6 +423,7 @@ impl Tab {
          Self::Themes => "Themes",
          Self::Catalog => "Plugin Catalog",
          Self::Updater => "Updates",
+         Self::Debug => "debug o2",
       }
    }
 
@@ -428,6 +432,8 @@ impl Tab {
       match self {
          // o2cord: the catalog belongs to Sunbird's servers, which are never asked.
          Self::Catalog => false,
+         // o2cord: nobody but the developer has it.
+         Self::Debug => crate::o2dev::is_dev(),
          Self::General | Self::Plugins | Self::Themes | Self::Updater => true,
       }
    }
@@ -444,6 +450,7 @@ impl Tab {
          Self::Themes => "sunbird-themes",
          Self::Catalog => "sunbird-catalog",
          Self::Updater => "sunbird-updater",
+         Self::Debug => "sunbird-debug",
       }
    }
 }
