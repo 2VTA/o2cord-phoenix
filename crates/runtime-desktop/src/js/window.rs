@@ -520,6 +520,12 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
       "resendVoice",
       Function::new(ctx.clone(), |deafened: bool| crate::gpui_shortcuts::resend_voice(deafened))?,
    )?;
+   ui.set(
+      "showVoice",
+      Function::new(ctx.clone(), |user: String, muted: bool, deafened: bool| {
+         crate::voice_flags::show(user.parse().unwrap_or(0), muted, deafened)
+      })?,
+   )?;
    #[cfg(windows)]
    ui.set(
       "appIcon",

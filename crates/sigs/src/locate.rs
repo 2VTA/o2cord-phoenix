@@ -103,6 +103,7 @@ pub mod video;
 #[cfg(desktop_locators)]
 pub mod views;
 #[cfg(desktop_locators)]
+pub mod voice_flags;
 pub mod voice_tile;
 #[cfg(desktop_locators)]
 pub mod voice_join;
@@ -1133,6 +1134,22 @@ pub const LOCATORS: &[Locator] = &[
             let panel = nameplate::account_opacity(ix)?;
             nameplate::opacity(ix).map(|found| format!("{found:x?}, account panel {panel:x?}"))
          }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "voice flags",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            return Ok("arm64 not supported yet".to_owned());
+         }
+         let found = voice_flags::voice_flags(ix)?;
+         Ok(format!(
+            "rows {}, tiles {}",
+            hookable(ix, found.row)?,
+            hookable(ix, found.tile)?
+         ))
       },
    },
    #[cfg(desktop_locators)]

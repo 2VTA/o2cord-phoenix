@@ -1873,6 +1873,12 @@ declare namespace Phoenix {
     /// o2cord: makes Discord send your voice state (gateway op 4) again, by switching mute and back,
     /// or deafen when you are `deafened`. Windows only.
     resendVoice?(deafened: boolean): void;
+    /**
+     * Shows somebody muted or deafened on this screen only, on their row under
+     * the voice channel and their tile in the call. Discord draws your own from
+     * your own buttons, whatever its servers were told. Both false to stop.
+     */
+    showVoice?(userId: string, muted: boolean, deafened: boolean): void;
     /// o2cord: the picture at `address` (from `choosePicture`) on Discord's window and taskbar
     /// button, or Discord's own icon back with `null`. Windows only.
     appIcon?(address: string | null, shape?: "square" | "rounded" | "circle"): boolean;
