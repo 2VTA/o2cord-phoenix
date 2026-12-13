@@ -1869,6 +1869,12 @@ declare namespace Phoenix {
     /// o2cord: the picture at `address` (from `choosePicture`) on Discord's window and taskbar
     /// button, or Discord's own icon back with `null`. Windows only.
     appIcon?(address: string | null, shape?: "square" | "rounded" | "circle"): boolean;
+    /// o2cord: the one song playing behind everything. `play` takes a sound file's path (from
+    /// `chooseSound`) or a link straight to one; the answer is `"playing"`, `"paused"`, `""` for
+    /// nothing, or why it could not. Windows only.
+    music?(action: "play" | "pause" | "resume" | "stop" | "volume" | "state", from?: string, volume?: number, repeat?: boolean): string;
+    /// o2cord: asks for a sound file on this PC and resolves to its path, or `null`.
+    chooseSound?(title?: string): Promise<string | null>;
     /// o2cord: keeps the picture in a `data:` address like `choosePicture` does.
     keepPicture?(data: string): string | null;
     /// o2cord: the picture behind an address from this PC, as a `data:` address.
