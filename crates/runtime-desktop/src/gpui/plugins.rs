@@ -67,7 +67,10 @@ pub(super) fn render_tab(
 
    // o2cord: the developer's own are in the debug o2 window instead.
    let plugins: Vec<&PluginInfo> =
-      plugins.iter().filter(|plugin| !(plugin.header.private && crate::o2dev::is_dev())).collect();
+      plugins
+         .iter()
+         .filter(|plugin| plugin.header.shown() && !(plugin.header.private && crate::o2dev::is_dev()))
+         .collect();
    let cards = plugins
       .iter()
       .copied()

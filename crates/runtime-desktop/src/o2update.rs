@@ -31,7 +31,7 @@ use sha2::{
 };
 
 /// Raise with every public release, together with the release's `update.json`.
-pub const BUILD: u64 = 4;
+pub const BUILD: u64 = 5;
 
 const RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/latest/download/";
 /// The testers' release: a pre-release, so it is never the latest one.
@@ -318,6 +318,14 @@ fn channel() -> &'static str {
       Some("discordptb") => "ptb",
       Some("discordcanary") => "canary",
       _ => "stable",
+   }
+}
+
+/// The command that opens this Discord with o2cord, for a pinned taskbar button.
+pub(crate) fn relaunch_command() -> String {
+   match loader_dir() {
+      Ok(dir) => format!("\"{}\" --channel {}", dir.join(LAUNCHER).display(), channel()),
+      Err(_) => std::env::current_exe().map_or_else(|_| String::new(), |exe| format!("\"{}\"", exe.display())),
    }
 }
 

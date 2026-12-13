@@ -345,9 +345,17 @@ pub struct Header {
    /// o2cord: `// @private`, the developer's own plugins, listed on the debug
    /// o2 tab and nowhere else.
    pub private:     bool,
+   /// o2cord: `// @only <id> <id>`, the accounts a plugin is for. Others don't
+   /// see it in the list.
+   pub only:        Vec<u64>,
 }
 
 impl Header {
+   /// Whether the account on screen may see the plugin.
+   pub fn shown(&self) -> bool {
+      self.only.is_empty() || account::current_user().is_some_and(|user| self.only.contains(&user))
+   }
+
    fn initial_state(&self, requested: bool) -> PluginState {
       if !self.platform.supported() {
          PluginState::Unsupported { requested }
@@ -376,6 +384,8 @@ impl From<&str> for Header {
             "min-sunbird" => header.min_sunbird = Some(value.to_owned()),
             "restart" => header.restart = value != "false",
             "private" => header.private = value != "false",
+            // A list that can't be read is for nobody, not for everybody.
+            "only" => header.only = value.split_whitespace().map(|id| id.parse().unwrap_or(0)).collect(),
             _ => {},
          }
       }

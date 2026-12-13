@@ -679,6 +679,7 @@ impl Host {
          min_sunbird: manifest.min_sunbird,
          restart:     manifest.restart,
          private: false,
+         only: Vec::new(),
       };
       let token = token();
       let plugin = Arc::new(Plugin {
