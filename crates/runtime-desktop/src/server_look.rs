@@ -312,16 +312,23 @@ pub fn ask_for(title: &str, filter: &str) -> Option<PathBuf> {
 /// The surfaces to see through and how opaque each stays, 0 to 1, while there is
 /// a picture.
 pub fn tints() -> Option<impl Iterator<Item = (&'static str, f32)>> {
-   SHOWN
+   let server = SHOWN
       .read()
       .unwrap_or_else(PoisonError::into_inner)
-      .is_some()
-      .then(|| {
-         let strength = f32::from_bits(STRENGTH.load(Ordering::Relaxed));
-         SURFACES
-            .iter()
-            .map(move |&(name, clear)| (name, 1.0 - clear * strength))
+      .is_some();
+   let strength = f32::from_bits(STRENGTH.load(Ordering::Relaxed));
+   // Over the theme's picture every panel stays as solid as its setting says.
+   let tape = if server { None } else { crate::o2crt::tape().map(|tape| tape.solid) };
+   (server || tape.is_some()).then(|| {
+      SURFACES.iter().map(move |&(name, clear)| {
+         let opaque = match tape {
+            Some(_) if name == "app-frame-background" => 0.0,
+            Some(solid) => solid,
+            None => 1.0 - clear * strength,
+         };
+         (name, opaque)
       })
+   })
 }
 
 unsafe extern "C" fn detour(
@@ -339,6 +346,7 @@ unsafe extern "C" fn detour(
       .unwrap_or_else(PoisonError::into_inner)
       .clone();
    let crt = panic::catch_unwind(crate::o2crt::wanted).unwrap_or(false);
+   let tape = crate::o2crt::tape();
    if (shown.is_some() || crt)
       && !out.is_null()
       && cx != 0
@@ -350,8 +358,11 @@ unsafe extern "C" fn detour(
          gpui::with_app(ptr::with_exposed_provenance_mut(app), || {
             // SAFETY: the original wrote its element to `out`.
             unsafe {
+               // A server's picture goes before the theme's.
                if let Some(picture) = &shown {
-                  let _ = behind(out, picture);
+                  let _ = behind(out, picture, DARK);
+               } else if let Some(tape) = &tape {
+                  let _ = behind(out, &tape.url, [0.0, 0.0, 0.0, tape.dim]);
                }
                if crt {
                   let _ = crate::o2crt::over(out);
@@ -368,7 +379,7 @@ unsafe extern "C" fn detour(
 /// # Safety
 ///
 /// `out` holds a live `AnyElement`.
-unsafe fn behind(out: *mut RawAnyElement, picture: &str) -> Option<()> {
+unsafe fn behind(out: *mut RawAnyElement, picture: &str, dim: [f32; 4]) -> Option<()> {
    let backdrop = gpui::Backdrop {
       shape: None,
       zoom:  1.0,
@@ -379,7 +390,7 @@ unsafe fn behind(out: *mut RawAnyElement, picture: &str) -> Option<()> {
    let rail = crate::sidebar::rail_width();
    let mut scene = gpui::layer(rail, Some(UNDER))?;
    let mut image = gpui::backdrop_any(picture, &backdrop)?;
-   let mut dark = gpui::div_any(gpui::layer(0.0, Some(DARK))?)?;
+   let mut dark = gpui::div_any(gpui::layer(0.0, Some(dim))?)?;
    gpui::push_any(&mut scene, &mut image);
    gpui::push_any(&mut scene, &mut dark);
    let mut scene = gpui::div_any(scene)?;

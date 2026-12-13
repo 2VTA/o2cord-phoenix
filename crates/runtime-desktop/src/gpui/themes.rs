@@ -579,6 +579,9 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
    if settings.file == "o2cord-retro.theme.css" {
       root.children.push(boot_controls());
    }
+   if settings.file == "o2cord-vhs.theme.css" {
+      root.children.push(background_controls());
+   }
    let tree = settings.tree;
    let on_event: Arc<dyn Fn(PageEvent) + Send + Sync> =
       Arc::new(move |event| change(tree, Some(event)));
@@ -618,6 +621,8 @@ const DEFAULT_ART: u32 = 1001;
 const ART_WORDS: u32 = 1002;
 const PREVIEW_ART: u32 = 1003;
 const PAINT_ART: u32 = 1004;
+const CHOOSE_BACK: u32 = 1005;
+const REMOVE_BACK: u32 = 1006;
 /// The painting window's controls.
 const ERASER: u32 = 1100;
 const UNDO: u32 = 1101;
@@ -675,6 +680,38 @@ fn boot_controls() -> PageNode {
          multiline:   true,
       }));
    }
+   column
+}
+
+/// o2cord: the picture VHS puts behind Discord.
+fn background_controls() -> PageNode {
+   let shown = crate::o2crt::background_shown();
+   let mut column = node(1030, PageKind::Column {
+      gap:   Space::Xs,
+      align: Align::Stretch,
+   });
+   column.children.push(node(1031, PageKind::Text {
+      text:  "Background picture, behind Discord's panels".to_owned(),
+      style: TextStyle::Label,
+      color: None,
+   }));
+   let mut row = node(1032, PageKind::Row {
+      gap:   Space::Sm,
+      align: Align::Center,
+      wrap:  true,
+   });
+   row.children.push(button(CHOOSE_BACK, "Choose a picture"));
+   if let Some((url, wide, high)) = shown {
+      let height = 140_u32.min(high.max(1));
+      column.children.push(node(1033, PageKind::Picture {
+         url,
+         width: Some((height * wide / high.max(1)).clamp(1, 380)),
+         height,
+         radius: 6,
+      }));
+      row.children.push(button(REMOVE_BACK, "Remove it"));
+   }
+   column.children.push(row);
    column
 }
 
@@ -852,6 +889,25 @@ fn boot_art(tree: u64, event: &PageEvent) -> bool {
          });
       },
       PageEvent::Pressed(PAINT_ART) => open_paint(),
+      PageEvent::Pressed(REMOVE_BACK) => {
+         crate::o2crt::forget_background();
+         redraw(tree);
+      },
+      PageEvent::Pressed(CHOOSE_BACK) => {
+         std::thread::spawn(move || {
+            #[cfg(windows)]
+            let picked = crate::server_look::ask("Background picture");
+            #[cfg(not(windows))]
+            let picked: Option<std::path::PathBuf> = None;
+            let Some(picked) = picked else {
+               return;
+            };
+            if let Err(err) = crate::o2crt::take_background(&picked) {
+               report(Err(format!("Background picture: {err}")));
+            }
+            redraw(tree);
+         });
+      },
       PageEvent::Pressed(DEFAULT_ART) => {
          crate::o2crt::forget_art();
          redraw(tree);
