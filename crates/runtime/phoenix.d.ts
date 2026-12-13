@@ -1621,6 +1621,10 @@ declare namespace Phoenix {
     | { type: "buttons"; title?: string; buttons: PageButton[] };
 
   interface WindowOptions {
+    /// o2cord: a picture standing on the dialog's top edge.
+    art?: { url: string; width: number; height: number; overlap?: number };
+    /// o2cord: a round picture ahead of the title (start `title` with spaces to make room).
+    avatar?: { url: string; online?: boolean };
     title: string;
     subtitle?: string;
     size?: "small" | "medium" | "large";
