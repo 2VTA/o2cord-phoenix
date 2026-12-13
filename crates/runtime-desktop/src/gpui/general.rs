@@ -138,6 +138,20 @@ fn developer_card(b: &Builder) -> RawDiv {
          Action::RestartWithoutPlugins,
       )
    };
+   // o2cord: only the developer has anything behind this switch.
+   if crate::o2dev::is_dev() {
+      dev_card = b.push_div(
+         dev_card,
+         b.switch_row(
+            "o2cord-debug-tools",
+            "Debug",
+            Some("Shows the buttons that add and delete themes and plugins."),
+            crate::config::load().debug_tools,
+            Action::SetStartupSetting(|config, on| config.debug_tools = on),
+         ),
+      );
+      dev_card = b.push_div(dev_card, b.divider());
+   }
    dev_card = b.push_div(
       dev_card,
       b.action_row(
