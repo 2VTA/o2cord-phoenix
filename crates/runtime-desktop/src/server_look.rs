@@ -95,6 +95,11 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
+/// Whether the workspace is hooked, so something can be drawn over it.
+pub fn hooked() -> bool {
+   ORIGINAL.get().is_some()
+}
+
 /// Turns the pictures on, showing `strength` of them, or off with `None`.
 pub fn set(strength: Option<f32>) {
    ON.store(strength.is_some(), Ordering::Relaxed);
@@ -347,7 +352,8 @@ unsafe extern "C" fn detour(
       .clone();
    let crt = panic::catch_unwind(crate::o2crt::wanted).unwrap_or(false);
    let tape = crate::o2crt::tape();
-   if (shown.is_some() || crt)
+   let tray = crate::composer::buttons::tray_open();
+   if (shown.is_some() || crt || tray)
       && !out.is_null()
       && cx != 0
    {
@@ -363,6 +369,10 @@ unsafe extern "C" fn detour(
                   let _ = behind(out, picture, DARK);
                } else if let Some(tape) = &tape {
                   let _ = behind(out, &tape.url, [0.0, 0.0, 0.0, tape.dim]);
+               }
+               // Under the screen effects, as in o2cord.
+               if tray {
+                  let _ = crate::composer::buttons::tray_over(out);
                }
                if crt {
                   let _ = crate::o2crt::over(out);

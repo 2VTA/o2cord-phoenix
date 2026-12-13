@@ -140,7 +140,10 @@ pub mod buttons {
          Mutex,
          OnceLock,
          PoisonError,
-         atomic::Ordering,
+         atomic::{
+            AtomicBool,
+            Ordering,
+         },
          mpsc,
       },
    };
@@ -248,12 +251,62 @@ pub mod buttons {
          .push((id, plugin.to_owned()));
    }
 
-   /// Puts the title buttons into `row`, the window bar's. They are as large as
+   /// o2cord: the arrow in the window bar, and what a press beside the box hits.
+   const ARROW_ID: u64 = u64::MAX;
+   const AWAY_ID: u64 = u64::MAX - 1;
+   static TRAY_OPEN: AtomicBool = AtomicBool::new(false);
+
+   /// Whether the box of title buttons is shown.
+   pub fn tray_open() -> bool {
+      TRAY_OPEN.load(Ordering::Relaxed)
+   }
+
+   fn show_tray(open: bool) {
+      TRAY_OPEN.store(open, Ordering::Relaxed);
+      crate::modal::refresh_overlays();
+      crate::modal::force_redraw();
+   }
+
+   /// o2cord's own arrow, turned over while the box is shown.
+   fn arrow_icon(open: bool) -> Option<&'static str> {
+      let path = if open { "M6 15l6-6 6 6" } else { "M6 9l6 6 6-6" };
+      crate::icons::register(&format!(
+         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"{path}\" \
+          stroke=\"#000\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+      ))
+   }
+
+   /// `button` in `into`, with `pad_rems` around an icon of `icon_rems`, its
+   /// label as a tooltip under it.
+   fn add_title(mut into: RawDiv, button: &Button, pad_rems: f32, icon_rems: f32) -> RawDiv {
+      const TOOLTIP_BELOW: u8 = 1;
+      let Some(mut cell) = sized_button(button, pad_rems, icon_rems) else {
+         return into;
+      };
+      #[cfg(all(windows, x86_desktop))]
+      {
+         style_div(&mut cell, |s| s.lengths(&s.at.corner_radii, gpui_rems(0.25)));
+         gpui::hover_background(&mut cell, &format!("o2cord-title-{}", button.id), [
+            0.0, 0.0, 1.0, 0.1,
+         ]);
+      }
+      if let Some(found) = CLICKABLE.get() {
+         let mut cell = tooltipped(cell, button, found, "o2cord-title-tip", TOOLTIP_BELOW);
+         push_any(&mut into, &mut cell);
+         into
+      } else {
+         crate::title_buttons::block_mouse(&mut cell);
+         push_div(into, cell)
+      }
+   }
+
+   /// Puts the title buttons into `row`, the window bar's: as in o2cord, one
+   /// arrow that holds them all in a box under it. Where the workspace, which
+   /// draws the box, is not hooked, they stay in the bar. They are as large as
    /// Discord's own there: 1.5rem around an icon of 1rem.
    pub fn join_title(row: &mut RawDiv) {
       const ICON_REMS: f32 = 1.0;
       const PAD_REMS: f32 = 0.25;
-      const TOOLTIP_BELOW: u8 = 1;
       let buttons = TITLE.lock().unwrap_or_else(PoisonError::into_inner);
       if buttons.is_empty() {
          return;
@@ -262,29 +315,81 @@ pub mod buttons {
          return;
       };
       style_div(&mut ours, |s| s.lengths(&s.at.gap, gpui_rems(0.5)));
-      for button in buttons.iter() {
-         let Some(mut cell) = sized_button(button, PAD_REMS, ICON_REMS) else {
-            continue;
+      if crate::server_look::hooked() {
+         let arrow = Button {
+            id:         ARROW_ID,
+            label:      "o2cord buttons".to_owned(),
+            tint:       None,
+            background: None,
+            icon:       arrow_icon(tray_open()),
          };
-         #[cfg(all(windows, x86_desktop))]
-         {
-            style_div(&mut cell, |s| s.lengths(&s.at.corner_radii, gpui_rems(0.25)));
-            gpui::hover_background(&mut cell, &format!("o2cord-title-{}", button.id), [
-               0.0, 0.0, 1.0, 0.1,
-            ]);
-         }
-         if let Some(found) = CLICKABLE.get() {
-            let mut cell = tooltipped(cell, button, found, "o2cord-title-tip", TOOLTIP_BELOW);
-            push_any(&mut ours, &mut cell);
-         } else {
-            crate::title_buttons::block_mouse(&mut cell);
-            ours = push_div(ours, cell);
+         ours = add_title(ours, &arrow, PAD_REMS, ICON_REMS);
+      } else {
+         for button in buttons.iter() {
+            ours = add_title(ours, button, PAD_REMS, ICON_REMS);
          }
       }
       drop(buttons);
       if let Some(mut ours) = gpui::div_any(ours) {
          push_any(row, &mut ours);
       }
+   }
+
+   /// Puts the box of title buttons over the workspace at `out`, laid out as
+   /// o2cord's: five to a row, each in a square of 42 pixels.
+   ///
+   /// # Safety
+   ///
+   /// `out` holds a live `AnyElement`.
+   pub unsafe fn tray_over(out: *mut RawAnyElement) -> Option<()> {
+      const COLUMNS: usize = 5;
+      const CELL: f32 = 42.0;
+      const PAD: f32 = 8.0;
+      // Under the bar, and how far the arrow's middle is from the right edge.
+      const TOP: f32 = 34.0;
+      const ARROW: f32 = 214.0;
+      let buttons = TITLE.lock().unwrap_or_else(PoisonError::into_inner);
+      if buttons.is_empty() {
+         return None;
+      }
+      #[expect(clippy::cast_precision_loss, reason = "a handful of buttons")]
+      let width = buttons.len().min(COLUMNS) as f32 * CELL + 2.0 * PAD;
+      let background = crate::mana_theme::own_token("background-surface-higher").map_or(
+         [0.62, 0.065, 0.18, 1.0],
+         |color| crate::mana_theme::color_to_hsla(color, None),
+      );
+      let mut grid = gpui::pinned(TOP, (ARROW - width / 2.0).max(PAD))?;
+      style_div(&mut grid, |s| {
+         s.lengths(&s.at.padding, gpui_px(PAD));
+         s.lengths(&s.at.corner_radii, gpui_px(14.0));
+         s.solid_background(background);
+      });
+      for row in buttons.chunks(COLUMNS) {
+         let mut line = h_row(0.0, false)?;
+         for button in row {
+            // A 20 pixel icon in the middle of its square.
+            line = add_title(line, button, 0.6875, 1.25);
+         }
+         grid = push_div(grid, line);
+      }
+      drop(buttons);
+      crate::title_buttons::block_mouse(&mut grid);
+      // Behind the box: a press anywhere else closes it.
+      let mut away = gpui::layer(0.0, None)?;
+      modal::listen_mouse_down(&mut away, AWAY_ID as *mut u8, &MOUSE_VTBL);
+      crate::title_buttons::block_mouse(&mut away);
+      let mut whole = gpui::whole()?;
+      // SAFETY: the caller's element, which moves into the box or goes back.
+      let mut view = unsafe { ptr::read(out) };
+      if !push_any(&mut whole, &mut view) {
+         // SAFETY: it was not moved.
+         unsafe { ptr::write(out, view) };
+         return None;
+      }
+      push_any(&mut whole, &mut gpui::div_any(away)?);
+      push_any(&mut whole, &mut gpui::div_any(grid)?);
+      write_any(whole, out);
+      Some(())
    }
 
    /// Whether the chat bar's button row is hooked in this build.
@@ -752,6 +857,14 @@ pub mod buttons {
       let _ = panic::catch_unwind(|| {
          if phase == modal::PHASE_BUBBLE && modal::hovered(hitbox, window) {
             let id = data as u64;
+            if id == ARROW_ID || id == AWAY_ID {
+               show_tray(id == ARROW_ID && !tray_open());
+               return;
+            }
+            // Pressing a button in the box closes it.
+            if tray_open() {
+               show_tray(false);
+            }
             let page = PAGES
                .lock()
                .unwrap_or_else(PoisonError::into_inner)
