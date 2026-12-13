@@ -1635,7 +1635,8 @@ declare namespace Phoenix {
   type WindowNode = { id?: string; c?: WindowNode[] } & (
     | { t: "row"; gap?: number; align?: WindowAlign; wrap?: boolean }
     | { t: "col"; gap?: number; align?: WindowAlign }
-    | { t: "text"; text: string; style?: "heading" | "label" | "muted"; color?: number }
+    /// `"mono"` and `"mono-bold"` (o2cord) are one unwrapped line of a console, `size` pixels high.
+    | { t: "text"; text: string; style?: "heading" | "label" | "muted" | "mono" | "mono-bold"; color?: number; size?: number }
     | { t: "button"; label: string; style?: "primary" | "secondary" | "danger"; disabled?: boolean }
     | { t: "input"; value?: string; placeholder?: string; multiline?: boolean }
     | { t: "switch"; label: string; value: boolean }
@@ -1645,7 +1646,7 @@ declare namespace Phoenix {
     | { t: "divider" }
     | { t: "picture"; url: string; width?: number; height: number; radius?: number }
     /// A box, as wide as its parent without a `width`. `press` makes it a button.
-    | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean }
+    | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean; border?: number }
     /// Its children lie over each other, each an `at`.
     | { t: "stack"; height: number }
     | { t: "at"; left: number; top: number }
@@ -1719,6 +1720,8 @@ declare namespace Phoenix {
       /// the channel's type icon, and `"end"` at the row's right end. Builds where the type icon's
       /// slot is not found draw `"leading"` like `"start"`.
       side?: "start" | "leading" | "end";
+      /// o2cord: a press on the icons of a result with `press: true`.
+      onPress?(ctx: { channelId: string }): void;
       render(ctx: { channelId: string }): Rendered;
     }): Remover;
     /// Icons right after the author's name in message headers. Absent on runtimes from before it.
@@ -2109,6 +2112,8 @@ declare namespace Phoenix {
     readonly ok: boolean;
     text(): string;
     json<T = unknown>(): T;
+    /// o2cord: the body's bytes in base64.
+    base64(): string;
   }
 }
 

@@ -2027,6 +2027,8 @@ pub struct Piece {
    pub text:  String,
    pub color: Option<u32>,
    pub icons: Vec<Icon>,
+   /// o2cord: the channel whose row's icons can be pressed.
+   pub press: Option<u64>,
 }
 
 /// An icon a plugin rendered: asset paths from [`crate::icons::register`], one
@@ -2862,6 +2864,11 @@ fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Opti
                )
             });
             b.push_any(&mut icons, &mut element);
+         }
+         // o2cord: see [`Piece::press`].
+         if let Some(channel) = piece.press {
+            crate::modal::press_piece(&mut icons, channel);
+            pointing(&mut icons);
          }
          row = b.push_div(row, icons);
       } else if !piece.text.is_empty()

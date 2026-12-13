@@ -33,7 +33,8 @@ use crate::{
    store,
 };
 
-/// `{status, ok, text(), json()}`, a subset of the web's `Response`.
+/// `{status, ok, text(), json(), base64()}`, a subset of the web's `Response`
+/// (`base64` is o2cord's, for pictures, which `text` would spoil).
 pub fn response_object<'js>(
    ctx: &Ctx<'js>,
    response: &fetch::Response,
@@ -43,7 +44,15 @@ pub fn response_object<'js>(
    object.set("ok", (200..300).contains(&response.status))?;
    let text = String::from_utf8_lossy(&response.body).into_owned();
    let json_text = text.clone();
+   let bytes = response.body.clone();
    object.set("text", Function::new(ctx.clone(), move || text.clone())?)?;
+   object.set(
+      "base64",
+      Function::new(ctx.clone(), move || {
+         use base64::Engine as _;
+         base64::engine::general_purpose::STANDARD.encode(&bytes)
+      })?,
+   )?;
    object.set(
       "json",
       Function::new(ctx.clone(), move |ctx: Ctx<'js>| {

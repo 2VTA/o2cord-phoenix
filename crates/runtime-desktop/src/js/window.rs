@@ -162,6 +162,10 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
             Some("heading") => TextStyle::Heading,
             Some("label") => TextStyle::Label,
             Some("muted") => TextStyle::Muted,
+            Some(mono @ ("mono" | "mono-bold")) => TextStyle::Mono {
+               px:   whole(node, "size").and_then(|px| u8::try_from(px).ok()).unwrap_or(13),
+               bold: mono == "mono-bold",
+            },
             _ => TextStyle::Body,
          },
          color,
