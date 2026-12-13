@@ -1454,6 +1454,37 @@ unsafe fn modal_press(
    });
 }
 
+// o2cord: a press on a channel row's icons, the channel's id as the data.
+static PIECE_PRESS_VTBL: RcFnVtbl = RcFnVtbl::zst(piece_press as *const c_void);
+
+/// [`PIECE_PRESS_VTBL`].
+unsafe fn piece_press(
+   data: *const u8,
+   _event: *const c_void,
+   phase: u8,
+   hitbox: *const c_void,
+   window: *const c_void,
+   app: *mut u8,
+) {
+   let _ = std::panic::catch_unwind(|| {
+      if phase != PHASE_BUBBLE || app.is_null() || !hovered(hitbox, window) {
+         return;
+      }
+      // The row under the icon must not open the channel.
+      if let Some(sym) = DISMISS_SYM.get() {
+         // SAFETY: `propagate_event` is a `bool` in the live `App`.
+         unsafe { app.add(sym.propagate_event).write(0) };
+      }
+      let channel = data as u64;
+      page_work(move || crate::js::ui::channel_pressed(channel));
+   });
+}
+
+/// o2cord: tells plugins of presses on `div`, an icon in `channel`'s row.
+pub fn press_piece(div: &mut RawDiv, channel: u64) {
+   listen_mouse_down(div, channel as *mut u8, &PIECE_PRESS_VTBL);
+}
+
 /// Ends a press on the element after its own listeners ran, so what lies
 /// under it never sees the press.
 unsafe fn swallow_press(

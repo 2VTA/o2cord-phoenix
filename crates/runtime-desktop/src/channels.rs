@@ -356,7 +356,11 @@ fn pieces_for(channel_id: u64) -> Option<Pieces> {
          Side::Start => &mut pieces.start,
          Side::End => &mut pieces.end,
       }
-      .push(item.piece());
+      .push({
+         let mut piece = item.piece();
+         piece.press = item.press.then_some(channel_id);
+         piece
+      });
    }
    let drawn = !pieces.leading.is_empty() || !pieces.start.is_empty() || !pieces.end.is_empty();
    drawn.then_some(pieces)

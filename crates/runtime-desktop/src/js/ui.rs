@@ -126,6 +126,8 @@ pub struct DesktopMember<'js> {
    pub render:   Function<'js>,
    /// Where a channel decoration draws in its row.
    pub side:     Side,
+   /// o2cord: what a press on a channel decoration's icons calls.
+   pub on_press: Option<Function<'js>>,
 }
 
 #[derive(Clone)]
@@ -213,6 +215,7 @@ fn parse_rendered(
          side: Side::Start,
          header: false,
          markup: None,
+         press: false,
       });
    }
    if let Some(obj) = value.as_object() {
@@ -253,6 +256,7 @@ fn parse_rendered(
          side: Side::Start,
          header: false,
          markup,
+         press: obj.get::<_, Option<bool>>("press").ok().flatten() == Some(true),
       });
    }
    None
@@ -477,6 +481,32 @@ fn evaluate_decorations_in_ctx<'js>(
    out
 }
 
+/// o2cord: a press on the pressable icons in `channel`'s row.
+pub fn channel_pressed(channel: u64) {
+   let Some(engine) = phoenix_runtime::engine() else {
+      return;
+   };
+   engine.with(|ctx| {
+      let Some(registry) = ctx.userdata::<Desktop<'_>>() else {
+         return;
+      };
+      let snapshot: Vec<DesktopMember<'_>> = registry.decorations(Place::Channels).borrow().clone();
+      drop(registry);
+      for decoration in snapshot {
+         let Some(on_press) = decoration.on_press else {
+            continue;
+         };
+         let Ok(arg) = Object::new(ctx.clone()) else {
+            return;
+         };
+         let _ = arg.set("channelId", channel.to_string());
+         if let Err(err) = on_press.call::<_, Value<'_>>((arg,)).catch(&ctx) {
+            log::error!("[{}] addChannelDecoration onPress: {err}", decoration.plugin);
+         }
+      }
+   });
+}
+
 /// Evaluates every decoration registered for `place` with `user_id`.
 pub fn render_decorations(engine: &Engine, place: Place, user_id: u64) -> Vec<RenderedAccessory> {
    engine.with(|ctx| evaluate_decorations_in_ctx(&ctx, place, user_id))
@@ -557,6 +587,7 @@ fn add_server_tooltip<'js>(
          priority,
          render,
          side: Side::Start,
+         on_press: None,
       });
       list.len()
    };
@@ -618,6 +649,7 @@ fn add_decoration<'js>(
          ));
       },
    };
+   let on_press = options.get::<_, Option<Function<'js>>>("onPress")?;
    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
    let decorations = place.decorations();
    let count = {
@@ -631,6 +663,7 @@ fn add_decoration<'js>(
          priority,
          render,
          side,
+         on_press,
       });
       list.len()
    };
