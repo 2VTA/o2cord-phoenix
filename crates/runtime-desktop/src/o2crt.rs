@@ -50,11 +50,19 @@ const SCAN_HIGH: usize = 2160;
 
 #[derive(Clone, Copy, Default)]
 struct Look {
-   scan:   u8,
-   grain:  u8,
-   curve:  u8,
-   retro:  bool,
-   boot:   bool,
+   scan:     u8,
+   grain:    u8,
+   curve:    u8,
+   retro:    bool,
+   boot:     bool,
+   /// Brightness dips, on RetroTerminal.
+   flicker:  u8,
+   /// The bright band rolling down, on RetroTerminal.
+   line:     bool,
+   /// The tape's noise: a band rolling up, and the torn strip at the bottom.
+   tracking: bool,
+   /// Whether what moves stops while Discord isn't in front.
+   pause:    bool,
 }
 
 fn number(picked: &phoenix_themes::Picked, name: &str, default: u8) -> u8 {
@@ -71,13 +79,254 @@ fn look() -> Option<Look> {
       return None;
    }
    let picked = mana_theme::theme_settings(&file);
+   let on = |name: &str, default: bool| {
+      picked.get(name).and_then(serde_json::Value::as_bool).unwrap_or(default)
+   };
+   // The originals' own defaults.
    Some(Look {
-      scan: number(&picked, "scanlines", 30),
-      grain: number(&picked, "grain", if retro { 10 } else { 14 }),
-      curve: number(&picked, "curvature", if retro { 20 } else { 14 }),
+      scan: number(&picked, "scanlines", if retro { 30 } else { 35 }),
+      grain: number(&picked, "grain", if retro { 10 } else { 30 }),
+      curve: number(&picked, "curvature", if retro { 20 } else { 40 }),
       retro,
-      boot: retro && picked.get("boot").and_then(serde_json::Value::as_bool).unwrap_or(true),
+      boot: retro && on("boot", true),
+      flicker: if retro { number(&picked, "flicker", 10) } else { 0 },
+      line: retro && on("glowline", false),
+      tracking: !retro && on("tracking", true),
+      pause: on("unfocused", true),
    })
+}
+
+// ---------------------------------------------------------------------------
+// What moves. The window is drawn again only when the next frame differs.
+
+/// How long one round of the flicker, the line and the tape's band takes.
+const FLICKER_ROUND: u128 = 3700;
+const LINE_ROUND: u128 = 7000;
+const BAND_ROUND: u128 = 11000;
+/// The tape's band crosses the screen in this much of its round.
+const BAND_RUNS: u128 = 1430;
+/// When in its round, in percent, the flicker takes which strength.
+const FLICKER: [(u128, f32); 11] = [
+   (0, 0.0), (6, 1.0), (7, 0.2), (31, 0.7), (32, 0.0), (58, 0.5), (59, 0.0), (83, 1.0), (84, 0.3),
+   (85, 0.0), (100, 0.0),
+];
+
+static SHOWING: Mutex<Option<Look>> = Mutex::new(None);
+
+fn since_start() -> u128 {
+   static START: OnceLock<Instant> = OnceLock::new();
+   START.get_or_init(Instant::now).elapsed().as_millis()
+}
+
+/// The last keyframe passed, as CSS `steps(1)` holds it.
+fn flicker_at(now: u128) -> f32 {
+   let percent = (now % FLICKER_ROUND) * 100 / FLICKER_ROUND;
+   FLICKER
+      .iter()
+      .rev()
+      .find(|(at, _)| *at <= percent)
+      .map_or(0.0, |(_, strength)| *strength)
+}
+
+/// How far the tape's band is through its crossing, while it is crossing.
+fn band_at(now: u128) -> Option<f32> {
+   let into = now % BAND_ROUND;
+   (into < BAND_RUNS).then(|| into as f32 / BAND_RUNS as f32)
+}
+
+/// What tells one frame of what moves from the next.
+fn frame(look: &Look, now: u128) -> (u32, u128, u128) {
+   let flicker = if look.flicker > 0 { (flicker_at(now) * 10.0) as u32 } else { 0 };
+   let line = if look.line { (now % LINE_ROUND) / 50 } else { 0 };
+   let band = if look.tracking { band_at(now).map_or(0, |_| 1 + (now % BAND_ROUND) / 33) } else { 0 };
+   (flicker, line, band)
+}
+
+/// Whether Discord is the window in front.
+#[cfg(windows)]
+fn in_front() -> bool {
+   #[link(name = "user32")]
+   unsafe extern "system" {
+      fn GetForegroundWindow() -> isize;
+      fn GetWindowThreadProcessId(window: isize, process: *mut u32) -> u32;
+   }
+   let mut process = 0;
+   // SAFETY: takes nothing, then a window handle and this call's own number.
+   unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &raw mut process) };
+   process == std::process::id()
+}
+
+#[cfg(not(windows))]
+fn in_front() -> bool {
+   true
+}
+
+/// Keeps what is showing for the thread that moves it, which starts the first
+/// time there is something to move.
+fn follow_motion(look: Option<Look>) {
+   static STARTED: Once = Once::new();
+   *SHOWING.lock().unwrap_or_else(PoisonError::into_inner) = look;
+   if !look.is_some_and(|look| look.flicker > 0 || look.line || look.tracking) {
+      return;
+   }
+   STARTED.call_once(|| {
+      let _ = std::thread::Builder::new().name("o2cord-motion".to_owned()).spawn(|| {
+         let mut last = (0, 0, 0);
+         loop {
+            let look = *SHOWING.lock().unwrap_or_else(PoisonError::into_inner);
+            let moving = look.filter(|look| {
+               (look.flicker > 0 || look.line || look.tracking) && (!look.pause || in_front())
+            });
+            let Some(look) = moving else {
+               std::thread::sleep(Duration::from_millis(400));
+               continue;
+            };
+            let now = frame(&look, since_start());
+            if now != last {
+               last = now;
+               crate::modal::force_redraw();
+            }
+            std::thread::sleep(Duration::from_millis(33));
+         }
+      });
+   });
+}
+
+/// The flicker, the rolling line and the tape's noise, as they are now.
+fn motion_layers(whole: &mut RawDiv, look: &Look) -> Option<()> {
+   let now = since_start();
+   let high = HEIGHT.load(Ordering::Relaxed) as f32;
+   let flicker = flicker_at(now) * f32::from(look.flicker) / 100.0 * 0.35;
+   if flicker > 0.001 {
+      let mut dip = gpui::div_any(gpui::layer(0.0, Some([0.0, 0.0, 0.0, flicker]))?)?;
+      gpui::push_any(whole, &mut dip);
+   }
+   if look.line {
+      let text = mana_theme::read_token("text-default")
+         .map_or([0.085, 1.0, 0.5, 1.0], |color| mana_theme::color_to_hsla(color, Some(1.0)));
+      // From above the screen to below it, faint at its edges.
+      let top = high * (-0.3 + 1.6 * (now % LINE_ROUND) as f32 / LINE_ROUND as f32);
+      let slice = high * 0.22 / 5.0;
+      for (at, alpha) in [0.015, 0.045, 0.07, 0.045, 0.015].into_iter().enumerate() {
+         let color = [text[0], text[1], text[2], alpha];
+         let mut band = gpui::div_any(gpui::band(top + at as f32 * slice, slice, color)?)?;
+         gpui::push_any(whole, &mut band);
+      }
+   }
+   if look.tracking {
+      // The torn strip along the bottom edge of a tape.
+      let mut head = gpui::div_any(gpui::band(high - 6.0, 6.0, [0.0, 0.0, 1.0, 0.12])?)?;
+      gpui::push_any(whole, &mut head);
+      if let Some(through) = band_at(now) {
+         let tall = high * 0.07;
+         let top = high - (high + tall) * through;
+         for (at, alpha) in [0.03, 0.07, 0.11, 0.05].into_iter().enumerate() {
+            let slice = tall / 4.0;
+            let color = [0.0, 0.0, 1.0, alpha];
+            let mut band = gpui::div_any(gpui::band(top + at as f32 * slice, slice, color)?)?;
+            gpui::push_any(whole, &mut band);
+         }
+      }
+   }
+   Some(())
+}
+
+// ---------------------------------------------------------------------------
+// VHS's picture behind Discord, drawn by [`crate::server_look`].
+
+const TAPE: &str = "o2cord/tape/";
+const TAPE_STILL: &str = "o2cord-vhs-background.png";
+const TAPE_MOVING: &str = "o2cord-vhs-background.gif";
+/// A still picture is kept no larger than this: about six megabytes decoded.
+const TAPE_KEPT: (u32, u32) = (1600, 1000);
+
+#[derive(Clone, PartialEq)]
+pub struct Tape {
+   /// The picture's address.
+   pub url:   String,
+   /// How dark it is laid over, and how solid the panels stay over it.
+   pub dim:   f32,
+   pub solid: f32,
+}
+
+static BEHIND: Mutex<Option<Tape>> = Mutex::new(None);
+
+pub fn tape() -> Option<Tape> {
+   BEHIND.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn tape_picture() -> Option<(PathBuf, String)> {
+   [(TAPE_MOVING, "gif"), (TAPE_STILL, "png")].into_iter().find_map(|(name, kind)| {
+      let path = file(name);
+      let written = std::fs::metadata(&path)
+         .ok()?
+         .modified()
+         .ok()?
+         .duration_since(std::time::UNIX_EPOCH)
+         .ok()?
+         .as_secs();
+      Some((path, format!("{TAPE}{written}.{kind}")))
+   })
+}
+
+/// Looks again at what goes behind Discord, and has the panels made
+/// see-through or solid again when that changed.
+fn follow_tape() {
+   let next = mana_theme::active_file().filter(|file| file == VHS).and_then(|file| {
+      let picked = mana_theme::theme_settings(&file);
+      let (_, url) = tape_picture()?;
+      let strength = f32::from(number(&picked, "background", 40)) / 100.0;
+      Some(Tape {
+         url,
+         dim: 0.85 - strength * 0.75,
+         solid: f32::from(number(&picked, "panels", 34).clamp(10, 90)) / 100.0,
+      })
+   });
+   let mut slot = BEHIND.lock().unwrap_or_else(PoisonError::into_inner);
+   if *slot != next {
+      *slot = next;
+      drop(slot);
+      mana_theme::tint_changed();
+   }
+}
+
+/// The background picture's address, for its small view in the settings.
+pub fn background_shown() -> Option<(String, u32, u32)> {
+   let (path, url) = tape_picture()?;
+   let (wide, high) = image::image_dimensions(path).ok()?;
+   Some((url, wide, high))
+}
+
+pub fn forget_background() {
+   remove(&[TAPE_STILL, TAPE_MOVING]);
+   crate::modal::force_redraw();
+}
+
+/// Takes the picture at `from` for behind Discord.
+pub fn take_background(from: &std::path::Path) -> Result<(), String> {
+   let size = std::fs::metadata(from).map_err(|err| err.to_string())?.len();
+   if size > LARGEST {
+      return Err("that file is over 8 MB".to_owned());
+   }
+   if from.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("gif")) {
+      let (wide, high) = image::image_dimensions(from).map_err(|err| err.to_string())?;
+      if wide > 1000 || high > 1000 {
+         return Err("that GIF is larger than 1000 pixels".to_owned());
+      }
+      std::fs::copy(from, file(TAPE_MOVING)).map_err(|err| err.to_string())?;
+      remove(&[TAPE_STILL]);
+   } else {
+      let picture = image::open(from).map_err(|_| "that file is not a picture".to_owned())?;
+      let picture = if picture.width() > TAPE_KEPT.0 || picture.height() > TAPE_KEPT.1 {
+         picture.thumbnail(TAPE_KEPT.0, TAPE_KEPT.1)
+      } else {
+         picture
+      };
+      picture.save(file(TAPE_STILL)).map_err(|err| err.to_string())?;
+      remove(&[TAPE_MOVING]);
+   }
+   crate::modal::force_redraw();
+   Ok(())
 }
 
 /// The font the showing theme wants, or none.
@@ -126,6 +375,8 @@ pub fn wanted() -> bool {
    }
    let look = look();
    start_boot(look.is_some_and(|look| look.boot));
+   follow_motion(look);
+   follow_tape();
    look.is_some()
 }
 
@@ -158,6 +409,7 @@ pub unsafe fn over(out: *mut RawAnyElement) -> Option<()> {
    {
       let _ = lines_layer(&mut whole, &mut corners);
    }
+   let _ = motion_layers(&mut whole, &look);
    if look.retro {
       let _ = boot_layer(&mut whole);
    }
@@ -653,6 +905,10 @@ fn boot_layer(whole: &mut RawDiv) -> Option<()> {
 
 /// The file behind an asset path of one of these pictures.
 pub fn asset(path: &str) -> Option<Vec<u8>> {
+   if let Some(tape) = path.strip_prefix(TAPE) {
+      let name = if tape.ends_with(".gif") { TAPE_MOVING } else { TAPE_STILL };
+      return std::fs::read(file(name)).ok();
+   }
    if let Some(own) = path.strip_prefix(OWN) {
       let name = if own.ends_with(".gif") { MOVING_FILE } else { STILL_FILE };
       return std::fs::read(file(name)).ok();
@@ -747,6 +1003,15 @@ mod tests {
       }
       assert!(asset("o2cord/crt/else/1.png").is_none());
       assert!(asset("sunbird/icons/a.png").is_none());
+   }
+
+   #[test]
+   fn what_moves_follows_the_originals_timing() {
+      assert!(flicker_at(0).abs() < 0.01);
+      assert!((flicker_at(FLICKER_ROUND * 6 / 100 + 5) - 1.0).abs() < 0.01);
+      assert!(band_at(0).is_some() && band_at(5000).is_none());
+      let still = Look { grain: 1, ..Look::default() };
+      assert_eq!(frame(&still, 10), frame(&still, 5000));
    }
 
    #[test]

@@ -2518,6 +2518,22 @@ pub fn sized_box(width: f32, height: f32, color: [f32; 4]) -> Option<RawDiv> {
    Some(area)
 }
 
+/// o2cord: a band of `color` across its parent, `height` pixels high, `top`
+/// pixels down.
+pub fn band(top: f32, height: f32, color: [f32; 4]) -> Option<RawDiv> {
+   let mut band = raw_div()?;
+   style_div(&mut band, |s| {
+      let [up, _, _, side] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(top));
+      s.length(side, gpui_px(0.0));
+      s.length(s.at.size[0], W_FULL);
+      s.length(s.at.size[1], gpui_px(height));
+      s.solid_background(color);
+   });
+   Some(band)
+}
+
 /// o2cord: one line of text.
 pub fn line(text: &str, color: [f32; 4], font_px: f32) -> Option<RawDiv> {
    Builder::new(SYMBOLS.get()?).zoomed().text_line(text, color, font_px)
