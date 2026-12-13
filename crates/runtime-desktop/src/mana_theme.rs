@@ -1781,7 +1781,8 @@ fn make_patched_theme(
    colors: &AlignedBuf,
 ) -> AlignedBuf {
    let mut patched = clone_base_raw(hooks, base_raw);
-   let published = publish_color_table(state, colors);
+   let tail = color_tail(hooks, base_raw);
+   let published = publish_color_table(state, colors, &tail);
    let bytes = patched.as_bytes_mut();
    write_u64(bytes, hooks.layout.colors_ref, 0);
    write_usize(bytes, hooks.layout.colors_ref + 8, published as usize);
@@ -1805,17 +1806,85 @@ fn make_restored_theme(hooks: &Hooks, base_raw: &AlignedBuf, orig_gradient_tag: 
 /// [`COLOR_RING_SLOTS`] stable 8-byte-aligned heap buffers once and reusing
 /// them round-robin so every `set_global` receives a distinct pointer with
 /// zero unbounded heap leak.
-fn publish_color_table(state: &mut ThemeState, table: &AlignedBuf) -> *const u8 {
+/// How much of what follows Discord's color table goes with a copy of it.
+const TAIL: usize = 0x2000;
+
+/// o2cord: what follows the color table `raw` points at. Discord reads the
+/// status dots' colors from there, past the size its table is known to be, so
+/// a copy without it paints them whatever happens to be next in memory.
+fn color_tail(hooks: &Hooks, raw: &AlignedBuf) -> Vec<u64> {
+   let bytes = raw.as_bytes();
+   let tag = read_u64(bytes, hooks.layout.colors_ref);
+   let ptr = read_usize(bytes, hooks.layout.colors_ref + 8);
+   let data = match tag {
+      0 => Some(ptr),
+      1 => ptr.checked_add(hooks.layout.arc_theme_colors),
+      2 => ptr.checked_add(hooks.layout.arc_colors_data),
+      _ => None,
+   };
+   let mut tail = vec![0u64; TAIL / 8];
+   if let Some(from) = data.filter(|_| ptr != 0).map(|data| data + hooks.colors_size) {
+      let length = readable(from, TAIL);
+      // SAFETY: `length` bytes from `from` are committed, readable memory, and
+      // `tail` holds at least as many.
+      unsafe { std::ptr::copy_nonoverlapping(from as *const u8, tail.as_mut_ptr().cast::<u8>(), length) };
+   }
+   tail
+}
+
+/// How many of the `length` bytes at `from` can be read.
+#[cfg(windows)]
+fn readable(from: usize, length: usize) -> usize {
+   /// `MEMORY_BASIC_INFORMATION`.
+   #[repr(C)]
+   struct Region {
+      base:       usize,
+      allocation: usize,
+      first:      u32,
+      partition:  u16,
+      size:       usize,
+      state:      u32,
+      protect:    u32,
+      kind:       u32,
+   }
+   #[link(name = "kernel32")]
+   unsafe extern "system" {
+      fn VirtualQuery(address: *const u8, region: *mut Region, size: usize) -> usize;
+   }
+   const COMMITTED: u32 = 0x1000;
+   // Not readable at all, or faults on the first touch.
+   const BARRED: u32 = 0x01 | 0x100;
+   let mut at = from;
+   while at < from + length {
+      // SAFETY: a plain struct of numbers, filled by the call.
+      let mut region: Region = unsafe { std::mem::zeroed() };
+      // SAFETY: `region` is this call's own, of the size given.
+      let got = unsafe { VirtualQuery(at as *const u8, &raw mut region, size_of::<Region>()) };
+      if got == 0 || region.state != COMMITTED || region.protect & BARRED != 0 {
+         break;
+      }
+      at = region.base + region.size;
+   }
+   (at - from).min(length)
+}
+
+#[cfg(not(windows))]
+fn readable(_: usize, _: usize) -> usize {
+   0
+}
+
+fn publish_color_table(state: &mut ThemeState, table: &AlignedBuf, tail: &[u64]) -> *const u8 {
    let words_len = table.words.len();
    let slot_idx = state.ring_next;
    state.ring_next = (slot_idx + 1) % COLOR_RING_SLOTS;
    if slot_idx >= state.color_ring.len() {
       state
          .color_ring
-         .push(vec![0u64; words_len].into_boxed_slice());
+         .push(vec![0u64; words_len + tail.len()].into_boxed_slice());
    }
    let slot = &mut state.color_ring[slot_idx];
    slot[..words_len].copy_from_slice(&table.words);
+   slot[words_len..words_len + tail.len()].copy_from_slice(tail);
    slot.as_ptr().cast::<u8>()
 }
 
