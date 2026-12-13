@@ -2946,7 +2946,7 @@ unsafe extern "C" fn settings_layer_detour(
          let notices = unsafe { crate::notices::build(window, app) };
          (scrim, notices)
       });
-      if scrim.is_none() && notices.is_none() && !crate::o2crt::is_playing() {
+      if scrim.is_none() && notices.is_none() && !crate::o2crt::covers() {
          return;
       }
       if scrim.is_some() {
@@ -2971,7 +2971,7 @@ unsafe extern "C" fn settings_layer_detour(
       for layer in [scrim, notices].into_iter().flatten() {
          over = gpui::push_div(over, layer);
       }
-      // o2cord: a previewed loading screen goes over all of it.
+      // o2cord: the theme's effects and a previewed loading screen go over all of it.
       gpui::with_app(app, || crate::o2crt::on_top(&mut over));
       gpui::write_any(over, sret);
    });
