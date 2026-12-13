@@ -6,6 +6,7 @@
 //! takes the status away.
 
 use std::{
+   collections::BTreeMap,
    fs::{
       File,
       OpenOptions,
@@ -39,7 +40,8 @@ pub struct Presence {
    pub activity:    Value,
 }
 
-static WANTED: Mutex<Option<Presence>> = Mutex::new(None);
+/// One status per plugin: each is told on a pipe of its own.
+static WANTED: Mutex<BTreeMap<String, Presence>> = Mutex::new(BTreeMap::new());
 static CHANGED: Condvar = Condvar::new();
 static START: Once = Once::new();
 
@@ -53,8 +55,15 @@ const PONG: u32 = 4;
 /// More than any answer is.
 const LARGEST: u32 = 1024 * 1024;
 
-pub fn set(presence: Option<Presence>) {
-   *WANTED.lock().unwrap_or_else(PoisonError::into_inner) = presence;
+/// Shows `presence` as `owner`'s status, or takes that one away.
+pub fn set(owner: &str, presence: Option<Presence>) {
+   {
+      let mut wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
+      match presence {
+         Some(presence) => wanted.insert(owner.to_owned(), presence),
+         None => wanted.remove(owner),
+      };
+   }
    CHANGED.notify_all();
    START.call_once(|| {
       let spawned = std::thread::Builder::new()
@@ -67,20 +76,17 @@ pub fn set(presence: Option<Presence>) {
 }
 
 fn run() {
-   let mut pipe: Option<(File, Presence)> = None;
+   let mut pipes: BTreeMap<String, (File, Presence)> = BTreeMap::new();
    let mut told = false;
    loop {
       let wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner).clone();
-      if let Some((file, shown)) = &pipe {
-         let same = wanted.as_ref().is_some_and(|wanted| {
+      pipes.retain(|owner, (file, shown)| {
+         wanted.get(owner).is_some_and(|wanted| {
             wanted.application == shown.application && wanted.account == shown.account
-         });
-         if !same || !is_open(file) {
-            pipe = None;
-         }
-      }
-      if let Some(wanted) = &wanted {
-         let tried = match &mut pipe {
+         }) && is_open(file)
+      });
+      for (owner, wanted) in &wanted {
+         let tried = match pipes.get_mut(owner) {
             Some((_, shown)) if shown == wanted => Ok(()),
             Some((file, shown)) => {
                shown.clone_from(wanted);
@@ -89,16 +95,15 @@ fn run() {
             None => {
                connect(&wanted.application, &wanted.account).and_then(|mut file| {
                   show(&mut file, &wanted.activity)?;
-                  pipe = Some((file, wanted.clone()));
+                  pipes.insert(owner.clone(), (file, wanted.clone()));
                   Ok(())
                })
             },
          };
          match tried {
-            Ok(()) if told => told = false,
-            Ok(()) => {},
+            Ok(()) => told = false,
             Err(err) => {
-               pipe = None;
+               pipes.remove(owner);
                if !told {
                   log::warn!("presence: {err}");
                   told = true;
@@ -109,7 +114,7 @@ fn run() {
       let guard = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
       if *guard == wanted {
          // Nothing wanted: nothing to look after until something is.
-         if wanted.is_none() && pipe.is_none() {
+         if wanted.is_empty() && pipes.is_empty() {
             drop(CHANGED.wait(guard));
          } else {
             drop(CHANGED.wait_timeout(guard, LOOK));

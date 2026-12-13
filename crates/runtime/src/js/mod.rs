@@ -1149,20 +1149,22 @@ fn api<'js>(
       )?,
    )?;
    #[cfg(windows)]
+   let owner = plugin.to_owned();
+   #[cfg(windows)]
    api.set(
       "presence",
-      Function::new(ctx.clone(), |ctx: Ctx<'js>, application: String, account: String, activity: String| {
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, application: String, account: String, activity: String| {
          let number = |text: &str| text.len() <= 20 && text.bytes().all(|byte| byte.is_ascii_digit());
          if !number(&application) || !number(&account) {
             return Err(rquickjs::Exception::throw_type(&ctx, "presence: an id is not a number"));
          }
          if application.is_empty() {
-            crate::presence::set(None);
+            crate::presence::set(&owner, None);
             return Ok(());
          }
          let activity = serde_json::from_str(&activity)
             .map_err(|err| rquickjs::Exception::throw_type(&ctx, &format!("presence: {err}")))?;
-         crate::presence::set(Some(crate::presence::Presence {
+         crate::presence::set(&owner, Some(crate::presence::Presence {
             application,
             account,
             activity,
