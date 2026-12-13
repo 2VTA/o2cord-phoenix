@@ -396,25 +396,30 @@ pub unsafe fn over(out: *mut RawAnyElement) -> Option<()> {
       unsafe { ptr::write(out, view) };
       return None;
    }
-   if look.scan > 0
-      && let Some(mut lines) = picture(&format!("scan/{}", look.scan), gpui::W_FULL, gpui::gpui_px(SCAN_HIGH as f32))
-   {
-      let _ = lines_layer(&mut whole, &mut lines);
-   }
-   if look.grain > 0 {
-      let _ = grain_layer(&mut whole, look.grain);
-   }
-   if look.curve > 0
-      && let Some(mut corners) = picture(&format!("corners/{}", look.curve), gpui::W_FULL, gpui::W_FULL)
-   {
-      let _ = lines_layer(&mut whole, &mut corners);
-   }
-   let _ = motion_layers(&mut whole, &look);
+   screen_layers(&mut whole, &look);
    if look.retro {
       let _ = boot_layer(&mut whole);
    }
    gpui::write_any(whole, out);
    Some(())
+}
+
+/// The tube over what is in `whole`: scanlines, grain, corners and what moves.
+fn screen_layers(whole: &mut RawDiv, look: &Look) {
+   if look.scan > 0
+      && let Some(mut lines) = picture(&format!("scan/{}", look.scan), gpui::W_FULL, gpui::gpui_px(SCAN_HIGH as f32))
+   {
+      let _ = lines_layer(whole, &mut lines);
+   }
+   if look.grain > 0 {
+      let _ = grain_layer(whole, look.grain);
+   }
+   if look.curve > 0
+      && let Some(mut corners) = picture(&format!("corners/{}", look.curve), gpui::W_FULL, gpui::W_FULL)
+   {
+      let _ = lines_layer(whole, &mut corners);
+   }
+   let _ = motion_layers(whole, look);
 }
 
 fn picture(name: &str, width: u64, height: u64) -> Option<RawAnyElement> {
@@ -542,14 +547,18 @@ pub fn preview() -> Result<(), &'static str> {
    Ok(())
 }
 
-/// Puts the loading screen over `whole` while it plays, for Settings, which
-/// draws over the workspace.
+/// Puts the theme's effects, and the loading screen while it plays, over
+/// `whole`: Settings draws over the workspace, so it needs its own.
 pub fn on_top(whole: &mut RawDiv) {
+   if let Some(look) = look() {
+      screen_layers(whole, &look);
+   }
    let _ = boot_layer(whole);
 }
 
-pub fn is_playing() -> bool {
-   playing().is_some()
+/// Whether there is anything to put over Settings.
+pub fn covers() -> bool {
+   playing().is_some() || look().is_some()
 }
 
 const LOGO: &str = include_str!("../themes/o2cord-logo.txt");
