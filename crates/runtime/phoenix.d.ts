@@ -1866,6 +1866,9 @@ declare namespace Phoenix {
     /// which works wherever the picture of a person, banner or window is, or `null` when nothing
     /// was picked.
     choosePicture?(title?: string): Promise<string | null>;
+    /// o2cord: the picture at `address` (from `choosePicture`) on Discord's window and taskbar
+    /// button, or Discord's own icon back with `null`. Windows only.
+    appIcon?(address: string | null, shape?: "square" | "rounded" | "circle"): boolean;
     /// o2cord: keeps the picture in a `data:` address like `choosePicture` does.
     keepPicture?(data: string): string | null;
     /// o2cord: the picture behind an address from this PC, as a `data:` address.

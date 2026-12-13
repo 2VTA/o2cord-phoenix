@@ -65,6 +65,8 @@ mod message;
 mod message_fade;
 mod modal;
 mod no_tracking;
+#[cfg(windows)]
+mod o2appicon;
 mod o2crt;
 mod o2paint;
 mod o2debug;
