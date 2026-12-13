@@ -422,17 +422,6 @@ fn screen_layers(whole: &mut RawDiv, look: &Look) {
    let _ = motion_layers(whole, look);
 }
 
-/// `picture` with a profile's shade over it.
-pub fn shaded(mut picture: RawAnyElement) -> Option<RawAnyElement> {
-   let mut shade = gpui::stretched_any(&format!("{PREFIX}shade/100.png"), gpui::W_FULL, gpui::W_FULL)?;
-   let mut over = gpui::clipped_layer()?;
-   gpui::push_any(&mut over, &mut shade);
-   let mut both = gpui::layer(0.0, None)?;
-   gpui::push_any(&mut both, &mut picture);
-   gpui::push_any(&mut both, &mut gpui::div_any(over)?);
-   gpui::div_any(both)
-}
-
 fn picture(name: &str, width: u64, height: u64) -> Option<RawAnyElement> {
    gpui::stretched_any(&format!("{PREFIX}{name}.png"), width, height)
 }
@@ -948,19 +937,6 @@ pub fn asset(path: &str) -> Option<Vec<u8>> {
          [mixed as u8, (strength * 0.35 * 255.0) as u8]
       })),
       // Clear in the middle, dark toward the corners.
-      // What o2cord lays over a profile's picture: the picture at 60%, darker
-      // at the top and the bottom, so what is written on it can be read.
-      "shade" => Some(png(2, 256, |_, y| {
-         let down = y as f32 / 255.0;
-         let dim = if down < 0.28 {
-            0.5 - 0.35 * down / 0.28
-         } else if down < 0.62 {
-            0.15
-         } else {
-            0.15 + 0.30 * (down - 0.62) / 0.38
-         };
-         [0, (strength * (1.0 - 0.6 * (1.0 - dim)) * 255.0) as u8]
-      })),
       "corners" => Some(png(256, 256, |x, y| {
          let (dx, dy) = ((x as f32 - 127.5) / 127.5, (y as f32 - 127.5) / 127.5);
          let out = (dx * dx + dy * dy).sqrt() / std::f32::consts::SQRT_2;
