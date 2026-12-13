@@ -221,7 +221,12 @@ impl ThemeSpec {
          raw.extend(chosen);
       }
 
-      let resolved_vars = resolve_all_vars(&raw);
+      let mut resolved_vars = resolve_all_vars(&raw);
+      // o2cord: `@param discordbg` on keeps Discord's own backgrounds, and the
+      // theme colours only what is written and drawn on them.
+      if resolved_vars.get("--param-discordbg").is_some_and(|on| on == "1") {
+         resolved_vars.retain(|name, _| !name.starts_with("--bg-") && name != "--channeltextarea-background");
+      }
       let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
       let mut tokens = build_token_map(&resolved_vars, mode);
       // o2cord: a `@param brightness` is a percent of the theme's colors.
