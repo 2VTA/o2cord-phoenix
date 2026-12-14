@@ -296,6 +296,7 @@ fn kind(data: &NodeData, component: &ui::Component) -> PageKind {
             placeholder: input.placeholder.clone(),
             search:      input.style == ui::InputStyle::Search,
             multiline:   input.multiline,
+            rows:        None,
          }
       },
       ui::Component::Scroll(scroll) => {

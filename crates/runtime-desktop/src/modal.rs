@@ -211,6 +211,12 @@ pub enum ModalSection {
       /// The Terminal profile frame around it, with this on its top edge.
       frame:  Option<String>,
    },
+   /// o2cord: drawn over the dialog's title line, left of its X.
+   Header {
+      page:     u64,
+      root:     PageNode,
+      on_event: Arc<dyn Fn(PageEvent) + Send + Sync>,
+   },
    /// o2cord: pictures of a plugin's dialog outside its body.
    Adorn {
       /// Drawn standing on the dialog's top edge: address, width, height and
@@ -3052,6 +3058,8 @@ const ALIGN_START: u8 = 2;
 /// Lines the plugin code editor shows; it scrolls past them.
 const EDITOR_ROWS: u8 = 30;
 const CODE_PLACEHOLDER: &str = "// Plugin JavaScript source...";
+/// GPUI's `JustifyContent::SpaceBetween`.
+const JUSTIFY_SPACE_BETWEEN: u8 = 6;
 /// Rows of a multiline setting's field.
 const SETTING_ROWS: u8 = 8;
 
@@ -3212,6 +3220,22 @@ fn adorn(
       }
    }
    card
+}
+
+/// o2cord: `line` over a dialog's title line, up to its X.
+fn header_line(line: RawDiv) -> Option<RawDiv> {
+   let mut holder = gpui::raw_div()?;
+   gpui::style_div(&mut holder, |s| {
+      let [up, right, _, left] = s.at.inset;
+      s.set(s.at.position, POSITION_ABSOLUTE);
+      s.length(up, gpui_px(20.0));
+      s.length(left, gpui_px(24.0));
+      s.length(right, gpui_px(64.0));
+      s.length(s.at.size[1], gpui_px(32.0));
+      s.set(s.at.display, DISPLAY_FLEX);
+      s.set(s.at.align_items, ALIGN_CENTER);
+   });
+   Some(gpui::push_div(holder, line))
 }
 
 /// o2cord: how long a [`ModalSection::Box`] moves after it opens. Discord draws
@@ -3784,7 +3808,7 @@ fn build_page_body(
             block = gpui::push_div(block, row);
             body = gpui::push_div(body, block);
          },
-         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Adorn { .. } | ModalSection::Box { .. } => {},
+         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Header { .. } | ModalSection::Adorn { .. } | ModalSection::Box { .. } => {},
          ModalSection::Text { title, text } => {
             let mut block = titled_block(6.0, None, title.as_deref())?;
             for line in text.lines() {
@@ -3899,6 +3923,7 @@ fn build_page_body(
                initial,
                placeholder: "",
                multiline: *multiline,
+               rows: SETTING_ROWS,
                on_change,
             };
             let block = field_block(window, app, label, description.as_deref(), &field)?;
@@ -4068,8 +4093,9 @@ impl Tree<'_> {
             text,
             placeholder,
             multiline,
+            rows,
             ..
-         } => self.input(node, text, placeholder, *multiline),
+         } => self.input(node, text, placeholder, *multiline, *rows),
          PageKind::Toggle { label, on } => {
             let on_event = Arc::clone(self.on_event);
             let key = node.key;
@@ -4103,6 +4129,23 @@ impl Tree<'_> {
          },
          PageKind::Icon(IconSpec::Url(url)) => image_div(url, 20, 20),
          PageKind::Image { url, width, height } => image_div(url, *width, *height),
+         PageKind::Spread => {
+            let mut row = gpui::h_row(8.0, false)?;
+            gpui::style_div(&mut row, |s| {
+               s.length(s.at.size[0], W_FULL);
+               s.set(s.at.align_items, ALIGN_CENTER);
+               s.set(s.at.justify_content, JUSTIFY_SPACE_BETWEEN);
+            });
+            Some(self.children(row, node))
+         },
+         PageKind::Glyph { svg, size, color } => {
+            let path = crate::icons::path(&IconSpec::Svg(svg.clone()))?;
+            let color = color.map_or_else(col_muted, |rgb| 0xFF00_0000 | rgb);
+            let mut icon = gpui::svg_any(path, pixels(*size), argb_to_hsla(color))?;
+            let mut wrap = gpui::raw_div()?;
+            gpui::style_div(&mut wrap, |s| s.float(s.at.flex_shrink, 0.0));
+            gpui::push_any(&mut wrap, &mut icon).then_some(wrap)
+         },
          PageKind::Card { .. } => self.card(node),
          PageKind::Art { row, paint } => crate::o2paint::draw(*row, *paint),
          PageKind::Picture {
@@ -4171,7 +4214,10 @@ impl Tree<'_> {
          gpui::v_stack(gap.px())?
       };
       gpui::style_div(&mut card, |s| {
-         s.length(s.at.size[0], width.map_or(W_FULL, pixels));
+         // o2cord: no width at all is as wide as what it holds.
+         if *width != Some(0) {
+            s.length(s.at.size[0], width.map_or(W_FULL, pixels));
+         }
          if width.is_some() {
             s.float(s.at.flex_shrink, 0.0);
          }
@@ -4508,6 +4554,7 @@ impl Tree<'_> {
       text: &str,
       placeholder: &str,
       multiline: bool,
+      rows: Option<u8>,
    ) -> Option<RawDiv> {
       let on_event = Arc::clone(self.on_event);
       let key = node.key;
@@ -4520,6 +4567,7 @@ impl Tree<'_> {
          // A GPUI field keeps its placeholder as a static `SharedString`.
          placeholder: gpui::intern_str(placeholder),
          multiline,
+         rows: rows.unwrap_or(SETTING_ROWS),
          on_change: &on_change,
       };
       // SAFETY: called while the overlay renders on the GPUI main thread,
@@ -4588,6 +4636,8 @@ struct PageFieldSpec<'a> {
    initial:     &'a str,
    placeholder: &'static str,
    multiline:   bool,
+   /// How many lines a multiline one shows.
+   rows:        u8,
    on_change:   &'a Arc<dyn Fn(String) + Send + Sync>,
 }
 
@@ -4640,6 +4690,7 @@ unsafe fn page_field(
       initial,
       placeholder,
       multiline,
+      rows,
       on_change,
    } = *spec;
    let tf = FIELD_SYM.get()?;
@@ -4708,7 +4759,7 @@ unsafe fn page_field(
 
    // SAFETY: `entity` is a live `Entity<FieldState>` mapped in this GPUI app,
    // and `multiline` matches the field's section shape.
-   Some(unsafe { field_element(tf, entity, multiline.then_some(SETTING_ROWS), placeholder) })
+   Some(unsafe { field_element(tf, entity, multiline.then_some(rows), placeholder) })
 }
 
 /// A hosted `TextArea` `rows` lines tall, or a `TextInput` without `rows`,
@@ -4799,6 +4850,28 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
             ModalSection::Adorn { art, avatar } => Some((art.clone(), avatar.clone())),
             _ => None,
          }
+      }),
+      _ => None,
+   };
+
+   let header = match &modal_snapshot {
+      Snapshot::Page(spec) => spec.sections.iter().find_map(|section| {
+         let ModalSection::Header {
+            page,
+            root,
+            on_event,
+         } = section
+         else {
+            return None;
+         };
+         let tree = Tree {
+            msym,
+            page: *page,
+            on_event,
+            window,
+            app,
+         };
+         header_line(tree.build(root)?)
       }),
       _ => None,
    };
@@ -5146,6 +5219,9 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
    }
    if let Some((art, avatar)) = adorned {
       card = adorn(card, art.as_ref(), avatar.as_ref());
+   }
+   if let Some(header) = header {
+      card = gpui::push_div(card, header);
    }
    if interactive {
       on_mouse_down(&mut scrim, &SCRIM_PRESS_VTBL);

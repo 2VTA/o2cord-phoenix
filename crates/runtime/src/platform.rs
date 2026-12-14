@@ -442,6 +442,8 @@ pub enum PageKind {
       placeholder: String,
       search:      bool,
       multiline:   bool,
+      /// o2cord: how many lines a multiline one shows.
+      rows:        Option<u8>,
    },
    Scroll {
       max_height: Option<u32>,
@@ -546,6 +548,14 @@ pub enum PageKind {
    At {
       left: i32,
       top:  i32,
+   },
+   /// o2cord: a row as wide as its parent with what it holds pushed apart.
+   Spread,
+   /// o2cord: the SVG source `svg`, `size` pixels large, in `color` (0xRRGGBB).
+   Glyph {
+      svg:   String,
+      size:  u32,
+      color: Option<u32>,
    },
 }
 

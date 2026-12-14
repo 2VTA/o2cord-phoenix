@@ -678,6 +678,7 @@ fn boot_controls() -> PageNode {
          placeholder: "Your words".to_owned(),
          search:      false,
          multiline:   true,
+         rows:        None,
       }));
    }
    column
@@ -1035,6 +1036,7 @@ fn field(key: u32, text: String, placeholder: String) -> PageNode {
          placeholder,
          search: false,
          multiline: false,
+         rows: None,
       })
    } else {
       let value = if text.is_empty() { placeholder } else { text };

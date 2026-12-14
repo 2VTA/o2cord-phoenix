@@ -191,6 +191,7 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
          placeholder: text(node, "placeholder"),
          search:      false,
          multiline:   on(node, "multiline"),
+         rows:        whole(node, "rows").and_then(|rows| u8::try_from(rows).ok()),
       },
       "scroll" => PageKind::Scroll {
          max_height: whole(node, "height"),
@@ -252,6 +253,12 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
          radius: whole(node, "radius").unwrap_or(0),
          inset:  on(node, "inset"),
       },
+      "spread" => PageKind::Spread,
+      "icon" => PageKind::Glyph {
+         svg: text(node, "svg"),
+         size: whole(node, "size").unwrap_or(16),
+         color,
+      },
       "stack" => PageKind::Stack {
          height: whole(node, "height").unwrap_or(64),
       },
@@ -287,6 +294,13 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
    let mut sections = Vec::new();
    if let Some(root) = options.get("view").and_then(|view| build(view, "", names)) {
       sections.push(ModalSection::Tree {
+         page: BASE + id,
+         root,
+         on_event: Arc::new(move |event| report(id, &event)),
+      });
+   }
+   if let Some(root) = options.get("header").and_then(|header| build(header, "header", names)) {
+      sections.push(ModalSection::Header {
          page: BASE + id,
          root,
          on_event: Arc::new(move |event| report(id, &event)),
