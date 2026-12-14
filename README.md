@@ -12,7 +12,7 @@ What o2cord changed:
 - Added: our own launcher (`crates/o2cord-launcher`), No Tracking (Discord's usage events, counters and crash reports stay on the computer), and pictures of our own for profile badges and banners.
 - Changed: the names, the settings page, and where the files and the log live.
 
-Every change is its own commit on top of Sunbird's history.
+The first commit here is Sunbird's code as it was; every change of ours is its own commit after it. Sunbird's own history and authors are in [its repository](https://github.com/sunbird-tools/sunbird).
 
 ## Build
 
