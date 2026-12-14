@@ -1654,7 +1654,9 @@ declare namespace Phoenix {
     | { t: "slider"; min?: number; max?: number; step?: number; value: number }
     | { t: "scroll"; height?: number; columns?: number }
     | { t: "divider" }
-    | { t: "picture"; url: string; width?: number; height: number; radius?: number }
+    /// `zoom` (1 to 4 times larger than filling its box), `x` and `y` (the point kept in sight, in
+    /// percent) place it as a profile's picture is placed.
+    | { t: "picture"; url: string; width?: number; height: number; radius?: number; zoom?: number; x?: number; y?: number }
     /// A box, as wide as its parent without a `width`. `press` makes it a button.
     | { t: "card"; width?: number; height?: number; padding?: number; gap?: number; align?: WindowAlign; radius?: number; color?: number; row?: boolean; press?: boolean; picked?: boolean; border?: number; hover?: number }
     /// o2cord: a green glow that rings like a call, out of its box or just inside its edge.

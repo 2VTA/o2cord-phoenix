@@ -14,7 +14,11 @@ use std::{
    },
    cell::Cell,
    ptr,
-   sync::OnceLock,
+   sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
+   },
 };
 
 use phoenix_hook::image::Image;
@@ -38,11 +42,20 @@ const COLORS: usize = 0x60;
 /// Which of the profiles it is, the row of the table of widths its render
 /// reads: 300, 600, 962 and 400 wide.
 const KIND: usize = 0x72;
+const POPOUT: u8 = 0;
 const WINDOW: u8 = 1;
 const WIDE_WINDOW: u8 = 2;
 
+/// Two switches of the surface. The profile beside a direct message is as wide as
+/// the mini profile and has the first of these on; the mini one has the second.
+const BESIDE_CHAT: usize = 0x6d;
+const FLOATING: usize = 0x6e;
+
 /// The card o2cord's editor places a picture on, as `frame.tsx` has it.
 const CARD: f32 = 640.0 / 300.0;
+
+/// The looks of profiles met so far, for the log.
+static LOOKS: Mutex<Vec<[u8; 8]>> = Mutex::new(Vec::new());
 
 static ORIGINAL: OnceLock<RenderFn> = OnceLock::new();
 
@@ -126,13 +139,38 @@ unsafe extern "C" fn detour(
    // SAFETY: the component, and the window and app of this render.
    #[cfg(windows)]
    let _ = panic::catch_unwind(AssertUnwindSafe(|| unsafe {
-      if let Some([primary, secondary]) = colors(surface) {
+      note_look(surface);
+      // As every o2cord: a song is for the mini profile somebody opened, not for
+      // the profile that comes with a direct message, nor the big window.
+      if mini(surface)
+         && let Some([primary, secondary]) = colors(surface)
+      {
          crate::profile_song::drawn([primary, secondary], window, cx);
       }
    }));
    let original = ORIGINAL.get().expect("set before the hook runs");
    // SAFETY: the original's own arguments.
    unsafe { original(out, surface, window, cx) }
+}
+
+/// Whether the surface at `surface` is a mini profile, the one opened by pressing
+/// somebody.
+unsafe fn mini(surface: *const u8) -> bool {
+   // SAFETY: a live component; the bytes are ones its render reads.
+   let [kind, beside_chat, floating] =
+      unsafe { [KIND, BESIDE_CHAT, FLOATING].map(|at| surface.add(at).read()) };
+   kind == POPOUT && beside_chat == 0 && floating == 1
+}
+
+/// Notes in the log how each sort of profile is drawn, once each.
+unsafe fn note_look(surface: *const u8) {
+   // SAFETY: a live component, which is longer than this.
+   let look = unsafe { surface.add(0x6c).cast::<[u8; 8]>().read_unaligned() };
+   let mut looks = LOOKS.lock().unwrap_or_else(PoisonError::into_inner);
+   if looks.len() < 32 && !looks.contains(&look) {
+      looks.push(look);
+      log::info!("profile background: a profile drawn as {look:02x?}");
+   }
 }
 
 /// The two colors of the surface at `surface`, when it has them.

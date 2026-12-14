@@ -3188,13 +3188,13 @@ fn adorn(
    };
    if let Some((url, width, height, _)) = art
       && let Some(holder) = place(0.0, 0.0, W_FULL)
-      && let Some(picture) = picture_div(url, Some(*width), *height, 0)
+      && let Some(picture) = picture_div(url, Some(*width), *height, 0, None)
    {
       card = gpui::push_div(card, gpui::push_div(holder, picture));
    }
    if let Some((url, online)) = avatar {
       if let Some(holder) = place(room + 20.0, 24.0, gpui_px(32.0))
-         && let Some(picture) = picture_div(url, Some(32), 32, 16)
+         && let Some(picture) = picture_div(url, Some(32), 32, 16, None)
       {
          card = gpui::push_div(card, gpui::push_div(holder, picture));
       }
@@ -3430,13 +3430,23 @@ fn terminal_frame(mut card: RawDiv, width: f32, height: f32, tag: &str) -> Optio
 }
 
 /// o2cord: see [`PageKind::Picture`].
-fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Option<RawDiv> {
-   let mut image = gpui::cover_any(
-      &crate::own_pictures::drawn(url),
-      W_FULL,
-      W_FULL,
-      pixels(radius),
-   )?;
+fn picture_div(
+   url: &str,
+   width: Option<u32>,
+   height: u32,
+   radius: u32,
+   place: Option<[f32; 3]>,
+) -> Option<RawDiv> {
+   let source = crate::own_pictures::drawn(url);
+   let mut image = match place {
+      Some([zoom, x, y]) => gpui::backdrop_any(&source, &gpui::Backdrop {
+         shape: crate::own_pictures::shape(url),
+         zoom,
+         at: [x, y],
+         place: gpui::Place::Cover,
+      })?,
+      None => gpui::cover_any(&source, W_FULL, W_FULL, pixels(radius))?,
+   };
    let mut wrap = gpui::raw_div()?;
    gpui::style_div(&mut wrap, |s| {
       s.length(s.at.size[0], width.map_or(W_FULL, pixels));
@@ -3445,6 +3455,8 @@ fn picture_div(url: &str, width: Option<u32>, height: u32, radius: u32) -> Optio
       s.lengths(&s.at.corner_radii, pixels(radius));
       s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+      // what is placed in it goes by its corner
+      s.set(s.at.position, POSITION_RELATIVE);
    });
    gpui::push_any(&mut wrap, &mut image).then_some(wrap)
 }
@@ -4098,7 +4110,8 @@ impl Tree<'_> {
             width,
             height,
             radius,
-         } => picture_div(url, *width, *height, *radius),
+            place,
+         } => picture_div(url, *width, *height, *radius, *place),
          PageKind::Ring {
             width,
             height,

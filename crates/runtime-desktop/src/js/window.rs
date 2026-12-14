@@ -241,6 +241,9 @@ fn build(node: &Json, at: &str, names: &mut Names) -> Option<PageNode> {
             width: whole(node, "width"),
             height: whole(node, "height").unwrap_or(64),
             radius: whole(node, "radius").unwrap_or(0),
+            place: node
+               .get("zoom")
+               .map(|_| [float(node, "zoom", 1.0).clamp(1.0, 4.0), float(node, "x", 50.0), float(node, "y", 50.0)]),
          }
       },
       "ring" => PageKind::Ring {

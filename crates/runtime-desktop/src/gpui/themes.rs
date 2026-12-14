@@ -708,6 +708,7 @@ fn background_controls() -> PageNode {
          width: Some((height * wide / high.max(1)).clamp(1, 380)),
          height,
          radius: 6,
+         place: None,
       }));
       row.children.push(button(REMOVE_BACK, "Remove it"));
    }
@@ -724,6 +725,7 @@ fn art_thumbnail() -> PageNode {
          width: Some((height * wide / high.max(1)).clamp(1, 380)),
          height,
          radius: 6,
+         place: None,
       });
    }
    let art = crate::o2crt::art_text();

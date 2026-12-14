@@ -13,6 +13,10 @@ use std::{
       LazyLock,
       Mutex,
       PoisonError,
+      atomic::{
+         AtomicU64,
+         Ordering,
+      },
    },
    thread,
    time::{
@@ -57,15 +61,18 @@ const FADE_OUT: u32 = 12;
 /// The largest song file, over what Callie takes.
 const LARGEST: usize = 4 * 1024 * 1024;
 
-/// The profile with a song that is open. It goes by its song: the small and the
-/// full profile of one person can have different colors, and going from one to
-/// the other is still the same visit.
+/// A profile with a song that is open. It goes by its song: somebody can have
+/// other colors in a server, and that is still the same visit.
 struct Open {
    url:   String,
    drawn: Instant,
 }
 
-static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+/// Every one that is open. Two at once are drawn in turns, and each is still one
+/// visit: with room for one only, their songs started over with every frame.
+static OPEN: Mutex<Vec<Open>> = Mutex::new(Vec::new());
+/// Counts the songs, so the newest is the only one playing.
+static NEWEST: AtomicU64 = AtomicU64::new(0);
 static FILES: LazyLock<Mutex<HashMap<String, Vec<u8>>>> = LazyLock::new(Mutex::default);
 
 /// # Safety
@@ -80,34 +87,40 @@ pub unsafe fn drawn(colors: [u32; 2], window: usize, app: usize) {
       redraw::observe_app(ptr::with_exposed_provenance_mut::<c_void>(app));
       redraw::capture(Target::Profile, ptr::with_exposed_provenance_mut(window));
    }
-   let now = Instant::now();
-   let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-   if let Some(open) = open.as_mut().filter(|open| open.url == song.url) {
-      open.drawn = now;
+   if !visit(&mut OPEN.lock().unwrap_or_else(PoisonError::into_inner), &song.url, Instant::now()) {
       return;
    }
-   *open = Some(Open {
-      url:   song.url.clone(),
-      drawn: now,
-   });
-   drop(open);
+   let turn = NEWEST.fetch_add(1, Ordering::Relaxed) + 1;
    let spawned = thread::Builder::new()
       .name("o2cord profile song".to_owned())
-      .spawn(move || follow(&song));
+      .spawn(move || follow(&song, turn));
    if let Err(err) = spawned {
       log::warn!("profile song: {err}");
    }
 }
 
-/// Whether the profile with the song at `url` is still the open one, asking it
-/// to draw.
+/// Notes that the profile with the song at `url` was drawn, and returns whether
+/// it was opened just now.
+fn visit(open: &mut Vec<Open>, url: &str, now: Instant) -> bool {
+   if let Some(open) = open.iter_mut().find(|open| open.url == url) {
+      open.drawn = now;
+      return false;
+   }
+   open.push(Open {
+      url:   url.to_owned(),
+      drawn: now,
+   });
+   true
+}
+
+/// Whether the profile with the song at `url` is still open, asking it to draw.
 fn still_open(url: &str) -> bool {
    let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
-   let Some(current) = open.as_ref().filter(|open| open.url == url) else {
+   let Some(at) = open.iter().position(|open| open.url == url) else {
       return false;
    };
-   if current.drawn.elapsed() > CLOSED {
-      *open = None;
+   if open[at].drawn.elapsed() > CLOSED {
+      open.swap_remove(at);
       return false;
    }
    drop(open);
@@ -117,9 +130,11 @@ fn still_open(url: &str) -> bool {
 
 /// Plays `song`, then waits for its profile to close, so that only opening the
 /// profile again plays it again.
-fn follow(song: &Song) {
-   let player = match start(song) {
-      Ok(player) => {
+fn follow(song: &Song, turn: u64) {
+   let newest = || NEWEST.load(Ordering::Relaxed) == turn;
+   let player = match start(song, &newest) {
+      Ok(None) => None,
+      Ok(Some(player)) => {
          log::info!("profile song: playing {}", song.url);
          Some(player)
       },
@@ -132,19 +147,22 @@ fn follow(song: &Song) {
       let end = Instant::now() + Duration::from_secs_f64(song.length.max(0.5));
       let mut step = 0_u32;
       let mut asked = Instant::now();
-      let open = loop {
+      let ended = loop {
          if step < FADE_IN {
             step += 1;
             let _ = player.SetVolume(song.volume * f64::from(step) / f64::from(FADE_IN));
          }
          thread::sleep(STEP);
          if Instant::now() >= end {
-            break true;
+            break "played to its end";
+         }
+         if !newest() {
+            break "another profile was opened";
          }
          if asked.elapsed() >= ASK {
             asked = Instant::now();
             if !still_open(&song.url) {
-               break false;
+               break "the profile closed";
             }
          }
       };
@@ -154,15 +172,24 @@ fn follow(song: &Song) {
       }
       let _ = player.Pause();
       let _ = player.Close();
-      log::info!("profile song: {}", if open { "played to its end" } else { "the profile closed" });
+      log::info!("profile song: {ended}");
    }
    while still_open(&song.url) {
       thread::sleep(ASK);
    }
 }
 
-fn start(song: &Song) -> Result<MediaPlayer, String> {
+/// Nothing when another profile was opened, or this one closed, while the file
+/// was read.
+fn start(song: &Song, newest: &dyn Fn() -> bool) -> Result<Option<MediaPlayer>, String> {
    let file = file(&song.url)?;
+   // Nothing asked the profile to draw while the file was read, which takes
+   // seconds the first time.
+   redraw::invalidate(&[Target::Profile]);
+   thread::sleep(ASK / 2);
+   if !newest() || !still_open(&song.url) {
+      return Ok(None);
+   }
    let kind = if file.starts_with(b"OggS") {
       "audio/ogg"
    } else if file.starts_with(b"RIFF") {
@@ -170,7 +197,7 @@ fn start(song: &Song) -> Result<MediaPlayer, String> {
    } else {
       "audio/mpeg"
    };
-   play(&file, kind, song.start).map_err(|err| err.to_string())
+   play(&file, kind, song.start).map(Some).map_err(|err| err.to_string())
 }
 
 fn play(file: &[u8], kind: &str, from: f64) -> windows::core::Result<MediaPlayer> {
@@ -222,6 +249,13 @@ fn file(url: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
    use super::*;
+
+   #[test]
+   fn two_profiles_drawn_in_turns_are_opened_once_each() {
+      let (mut open, now) = (Vec::new(), Instant::now());
+      let opened = (0..200).filter(|turn| visit(&mut open, ["a", "b"][turn % 2], now)).count();
+      assert_eq!(opened, 2);
+   }
 
    /// Needs sound and the files of this PC: O2_SONGS=<folder> cargo test -- --ignored songs
    #[test]

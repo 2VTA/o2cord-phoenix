@@ -534,6 +534,9 @@ pub enum PageKind {
       width:  Option<u32>,
       height: u32,
       radius: u32,
+      /// How it sits in the box: how many times larger than covering it, and
+      /// the point kept in sight, in percent.
+      place:  Option<[f32; 3]>,
    },
    /// o2cord: a box whose children lie over each other, each [`Self::At`] its
    /// own place.
