@@ -1,7 +1,10 @@
 //! `o2cord-phoenix.exe`: starts Discord Phoenix with `o2cord.dll` (beside this program) loaded.
 //!
-//! That is all it does. It never uses the network, never writes to the registry, and never touches Discord's files, so
-//! starting Discord the normal way always gives plain Discord.
+//! That is all it does. It never uses the network, never writes to the registry, and never touches Discord's files.
+//!
+//! A copy of it named `open-discord.exe`, a folder above, is what Discord's own shortcuts open once o2cord is in (see
+//! `start_points.rs` in the runtime). That one opens plain Discord whenever o2cord can't or shouldn't be in it: the user
+//! went back to the classic app, removed o2cord, or something is missing.
 //!
 //! `--channel stable|ptb|canary` picks the Discord to start (Stable first by default).
 //! `--wait-pid <pid>` waits for that process to end first; Discord's own restart uses it.
@@ -10,6 +13,10 @@
 //! The way in (start suspended, queue `LoadLibraryW`) follows Sunbird's launcher, EUPL-1.2, sunbird-tools/sunbird.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+/// How the runtime knows this launcher can be `open-discord.exe`.
+#[cfg(windows)]
+const MARK: &str = "o2cord: opens as open-discord";
 
 #[cfg(not(windows))]
 fn main() {
@@ -93,6 +100,27 @@ mod win {
       if ok { Ok(()) } else { Err(io::Error::last_os_error()) }
    }
 
+   /// Whether the user's choice in Discord is its new app, as Discord writes it down.
+   fn chose_phoenix(root: &Path) -> bool {
+      fs::read_to_string(root.join("launcher_settings.toml")).is_ok_and(|text| {
+         text.lines().any(|line| {
+            line.split_once('=').is_some_and(|(key, value)| {
+               key.trim() == "distribution" && value.trim().trim_matches(['"', '\'']) == "phoenix"
+            })
+         })
+      })
+   }
+
+   /// Opens Discord as its own shortcuts do, with nothing of o2cord in it.
+   fn plain(root: &Path, program: &str, passed: &[OsString]) -> Result<(), String> {
+      let mut discord = std::process::Command::new(root.join(program));
+      discord.args(["--processStart", program]).current_dir(root);
+      if !passed.is_empty() {
+         discord.arg("--process-start-args").arg(passed.join(OsStr::new(" ")));
+      }
+      discord.spawn().map(drop).map_err(|err| format!("Discord couldn't be opened: {err}"))
+   }
+
    /// The newest `phoenix-<version>` in a channel's folder that holds its program.
    fn newest_phoenix(root: &Path, program: &str) -> Option<PathBuf> {
       let version = |dir: &Path| -> Option<Vec<u32>> {
@@ -130,6 +158,7 @@ mod win {
    }
 
    pub fn run() -> Result<(), String> {
+      std::hint::black_box(crate::MARK);
       let mut channel: Option<String> = None;
       let mut passed: Vec<OsString> = Vec::new();
       let mut args = env::args_os().skip(1);
@@ -149,11 +178,23 @@ mod win {
       }
 
       let me = env::current_exe().map_err(|err| format!("o2cord couldn't find its own folder: {err}"))?;
-      let dll = me.with_file_name("o2cord.dll");
+      let local = env::var_os("LOCALAPPDATA").map(PathBuf::from).ok_or("Windows didn't say where AppData is.")?;
+      let mut dll = me.with_file_name("o2cord.dll");
+      // Opened from one of Discord's own shortcuts, so Discord has to open whatever happens.
+      if me.file_stem().is_some_and(|name| name.eq_ignore_ascii_case("open-discord")) {
+         let (_, folder, program) = CHANNELS
+            .into_iter()
+            .find(|(name, ..)| channel.as_deref().unwrap_or("stable") == *name)
+            .ok_or("There is no such Discord.")?;
+         let root = local.join(folder);
+         dll = me.with_file_name("phoenix").join("o2cord.dll");
+         if !dll.is_file() || !chose_phoenix(&root) || newest_phoenix(&root, program).is_none() {
+            return plain(&root, program, &passed);
+         }
+      }
       if !dll.is_file() {
          return Err(format!("o2cord.dll is missing. It should be beside this program:\n{}", dll.display()));
       }
-      let local = env::var_os("LOCALAPPDATA").map(PathBuf::from).ok_or("Windows didn't say where AppData is.")?;
       let (name, dir, program) = CHANNELS
          .into_iter()
          .filter(|(name, ..)| channel.as_deref().is_none_or(|asked| asked == *name))

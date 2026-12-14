@@ -110,6 +110,8 @@ mod sidebar;
 mod sound_volume;
 mod spotify;
 mod staff;
+#[cfg(windows)]
+mod start_points;
 mod sticker;
 mod stream;
 mod super_reactions;
@@ -1236,6 +1238,8 @@ impl Platform for Desktop {
       looks::follow_theme_plugins();
       o2update::sweep();
       o2update::check(true);
+      #[cfg(windows)]
+      start_points::install();
       let Some(state) = phoenix_runtime::state() else {
          return;
       };

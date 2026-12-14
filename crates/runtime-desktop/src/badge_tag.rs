@@ -1,14 +1,14 @@
-//! o2cord: a name of our own on a badge's rarity tag.
+//! o2cord: a rarity tag of our own on a badge.
 //!
 //! Phoenix knows four rarities and draws each one's name, icon and color on a
 //! tag in the badge's details. o2cord's badges can have a category of their own
-//! ("First Linux User"), so for those the tag's text and color are changed after
-//! Discord makes it. The tag only gets the rarity, so the badge it is for comes
-//! from the details around it.
+//! ("First Linux User"), with its own name, color and picture, so those badges
+//! get a tag drawn here in the place of Discord's.
 
 use std::{
    cell::Cell,
    collections::HashMap,
+   ptr,
    sync::{
       LazyLock,
       OnceLock,
@@ -26,52 +26,60 @@ use phoenix_sigs::{
    },
 };
 
-use crate::gpui::SharedString;
+use crate::gpui::{
+   self,
+   RawAnyElement,
+   gpui_px,
+};
 
-/// `fn(out, directory, badge, window, cx, ...)`: three more on the stack, and one
-/// to spare.
+/// `fn(out, directory, badge, .., .., window, &mut Context)`, and one to spare.
 type DetailsFn =
    unsafe extern "C" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> usize;
-type TagFn = unsafe extern "C" fn(*mut u8, u8) -> *mut u8;
-
-/// The tag as it is made: its text, and which of the kinds of tag it is.
-const TEXT: usize = 0x280;
-const KIND: usize = 0x29e;
-/// The kinds of the four rarities, and the red one.
-const RARITIES: std::ops::RangeInclusive<u8> = 9..=12;
-const CRITICAL: u8 = 4;
+/// `fn(out, tag, where it is in the source) -> out`.
+type ElementFn = unsafe extern "C" fn(*mut RawAnyElement, usize, usize) -> *mut RawAnyElement;
 
 /// The badges o2cord makes have numbers from here on.
 const OURS: u32 = 1_900_000_000;
 
-static DETAILS: OnceLock<DetailsFn> = OnceLock::new();
-static TAG: OnceLock<TagFn> = OnceLock::new();
-static NAMES: LazyLock<RwLock<HashMap<u32, String>>> = LazyLock::new(RwLock::default);
-
-thread_local! {
-   /// The badge whose details are being drawn, or 0.
-   static DRAWN: Cell<u32> = const { Cell::new(0) };
+/// What a tag of ours looks like.
+#[derive(Clone)]
+pub struct Look {
+   pub name:  String,
+   /// `0xRRGGBB`.
+   pub color: u32,
+   /// The address of its picture, or a heart.
+   pub icon:  Option<String>,
 }
 
-/// Names the rarity of `badge`, or leaves it as Discord has it.
-pub fn name(badge: u32, name: Option<String>) {
-   let mut names = NAMES.write().unwrap_or_else(PoisonError::into_inner);
-   match name.filter(|name| badge >= OURS && !name.is_empty() && name.len() <= 64) {
-      Some(name) => names.insert(badge, name),
-      None => names.remove(&badge),
+static DETAILS: OnceLock<DetailsFn> = OnceLock::new();
+static ELEMENT: OnceLock<ElementFn> = OnceLock::new();
+static LOOKS: LazyLock<RwLock<HashMap<u32, Look>>> = LazyLock::new(RwLock::default);
+
+thread_local! {
+   /// The badge whose details are being drawn, or 0, and their `&mut App`, which
+   /// a picture is made with.
+   static DRAWN: Cell<(u32, usize)> = const { Cell::new((0, 0)) };
+}
+
+/// Gives the rarity of `badge` a look, or leaves it as Discord has it.
+pub fn look(badge: u32, look: Option<Look>) {
+   let mut looks = LOOKS.write().unwrap_or_else(PoisonError::into_inner);
+   match look.filter(|look| badge >= OURS && !look.name.is_empty() && look.name.len() <= 96) {
+      Some(look) => looks.insert(badge, look),
+      None => looks.remove(&badge),
    };
 }
 
 pub fn install(image: &Image<'static>, ix: &Index<'_>) {
    let located = crate::located::get("profile_theme::badge_tag", || profile_theme::badge_tag(ix));
    let hooked = located.and_then(|found| {
-      // SAFETY: both detours forward the arguments unchanged, and run before
-      // Discord's threads reach either function.
+      // SAFETY: both detours take the originals' arguments, and run before
+      // Discord's threads reach either place.
       unsafe {
-         let tag = image
-            .hook_entry(found.tag, tag_detour as *const () as usize)
+         let element = image
+            .hook_call(found.tag, &[], element_detour as *const () as usize)
             .map_err(|err| err.to_string())?;
-         let _ = TAG.set(std::mem::transmute::<usize, TagFn>(tag));
+         let _ = ELEMENT.set(std::mem::transmute::<usize, ElementFn>(element));
          let details = image
             .hook_entry(found.details, details_detour as *const () as usize)
             .map_err(|err| err.to_string())?;
@@ -89,42 +97,83 @@ unsafe extern "C" fn details_detour(
    out: usize,
    directory: usize,
    badge: usize,
-   window: usize,
+   fourth: usize,
    fifth: usize,
-   sixth: usize,
-   seventh: usize,
+   window: usize,
+   cx: usize,
    eighth: usize,
 ) -> usize {
-   // SAFETY: the badge these details are of, which they read the number of.
-   let number = unsafe { std::ptr::with_exposed_provenance::<u32>(badge + BADGE_NUMBER).read_unaligned() };
-   let before = DRAWN.replace(number);
+   // SAFETY: the badge these details are of, which they read the number of, and
+   // their view's context, which starts with the app.
+   let drawn = unsafe {
+      (
+         ptr::with_exposed_provenance::<u32>(badge + BADGE_NUMBER).read_unaligned(),
+         ptr::with_exposed_provenance::<usize>(cx).read(),
+      )
+   };
+   let before = DRAWN.replace(drawn);
    let original = DETAILS.get().expect("set before the hook runs");
    // SAFETY: the original's own arguments.
-   let drawn = unsafe { original(out, directory, badge, window, fifth, sixth, seventh, eighth) };
+   let drawn = unsafe { original(out, directory, badge, fourth, fifth, window, cx, eighth) };
    DRAWN.set(before);
    drawn
 }
 
-unsafe extern "C" fn tag_detour(out: *mut u8, rarity: u8) -> *mut u8 {
-   let original = TAG.get().expect("set before the hook runs");
-   // SAFETY: the original's own arguments.
-   let made = unsafe { original(out, rarity) };
-   let badge = DRAWN.get();
-   if badge < OURS {
-      return made;
-   }
-   let names = NAMES.read().unwrap_or_else(PoisonError::into_inner);
-   let Some(name) = names.get(&badge) else {
-      return made;
-   };
-   // SAFETY: the tag just made in `out`; its kind says it is laid out as expected.
-   // The text it had is Discord's own name of a rarity: not freed, at most a few
-   // bytes while the details are open.
-   unsafe {
-      if RARITIES.contains(&out.add(KIND).read()) {
-         out.add(TEXT).cast::<SharedString>().write_unaligned(SharedString::from_str(name));
-         out.add(KIND).write(CRITICAL);
+unsafe extern "C" fn element_detour(
+   out: *mut RawAnyElement,
+   tag: usize,
+   at: usize,
+) -> *mut RawAnyElement {
+   let original = ELEMENT.get().expect("set before the hook runs");
+   // SAFETY: the original's own arguments. Discord's tag is made even when ours
+   // takes its place: that is what uses it up, and an element nobody draws goes
+   // away with the frame.
+   let made = unsafe { original(out, tag, at) };
+   let (badge, app) = DRAWN.get();
+   let ours = LOOKS.read().unwrap_or_else(PoisonError::into_inner).get(&badge).cloned();
+   if let Some(look) = ours {
+      match gpui::with_app(ptr::with_exposed_provenance_mut(app), || pill(&look)) {
+         // SAFETY: `out` holds one element.
+         Some(pill) => unsafe { out.write(pill) },
+         None => log::debug!("badge tag: {} could not be drawn", look.name),
       }
    }
    made
+}
+
+/// The label as normal o2cord has it: name and ring in the category's color over
+/// a tint of it, its picture before the name.
+fn pill(look: &Look) -> Option<RawAnyElement> {
+   const ICON_PX: f32 = 12.0;
+   const CENTER: u8 = 4;
+   const NOWRAP: u8 = 1;
+   let color = gpui::argb_to_hsla(0xff00_0000 | look.color);
+   let [h, s, l, _] = color;
+   let mut icon = match &look.icon {
+      Some(url) => {
+         let moving = url.ends_with(".gif");
+         gpui::picture_any(&crate::own_pictures::drawn(url), ICON_PX, ICON_PX, moving)?
+      },
+      None => gpui::svg_any("icons/Heart.svg", gpui_px(ICON_PX), color)?,
+   };
+   let mut name = gpui::str_to_any(&look.name.to_uppercase())?;
+   let mut pill = gpui::h_row(4.0, false)?;
+   gpui::style_div(&mut pill, |style| {
+      style.solid_background([h, s, l, 0.16]);
+      style.lengths(&style.at.border_widths, gpui_px(1.5));
+      style.hsla(style.at.border_color, color);
+      style.lengths(&style.at.corner_radii, gpui_px(10.0));
+      style.pad_xy(7.0, 1.0);
+      style.set(style.at.align_items, CENTER);
+      style.float(style.at.flex_shrink, 0.0);
+      style.hsla(style.at.text_color, color);
+      style.length(style.at.font_size, gpui_px(12.0));
+      style.length(style.at.line_height, gpui_px(16.0));
+      style.set(style.at.white_space, NOWRAP);
+      if let Some(weight) = style.at.font_weight {
+         style.float(weight, 700.0);
+      }
+   });
+   (gpui::push_any(&mut pill, &mut icon) && gpui::push_any(&mut pill, &mut name)).then_some(())?;
+   gpui::div_any(pill)
 }

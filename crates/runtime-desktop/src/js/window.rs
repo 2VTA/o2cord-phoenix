@@ -559,9 +559,20 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
    )?;
    ui.set(
       "badgeTag",
-      Function::new(ctx.clone(), |badge: f64, name: Option<String>| {
+      Function::new(ctx.clone(), |badge: f64, tag: Option<rquickjs::Object<'_>>| {
          #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a badge's number")]
-         crate::badge_tag::name(badge as u32, name)
+         let badge = badge as u32;
+         let look = tag
+            .map(|tag| {
+               Ok::<_, rquickjs::Error>(crate::badge_tag::Look {
+                  name:  tag.get("name")?,
+                  color: tag.get("color")?,
+                  icon:  tag.get("icon")?,
+               })
+            })
+            .transpose()?;
+         crate::badge_tag::look(badge, look);
+         Ok::<_, rquickjs::Error>(())
       })?,
    )?;
    #[cfg(windows)]

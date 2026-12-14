@@ -64,7 +64,8 @@ pub fn banner_color(ix: &Index<'_>) -> Found<usize> {
 pub struct BadgeTag {
    /// `fn(out, badge directory, badge, ...)`.
    pub details: usize,
-   /// `fn(out: &mut Tag, rarity: u8) -> out`.
+   /// Their one call of `fn(out: &mut AnyElement, tag: &mut Tag, at)`, which
+   /// makes the rarity tag an element.
    pub tag:     usize,
 }
 
@@ -83,14 +84,24 @@ pub fn badge_tag(ix: &Index<'_>) -> Found<BadgeTag> {
    };
    let tag = ix.loaders(at..at + 1).one("the rarity tag")?;
    let details = tag.callers().one("the badge's details")?;
-   let reads = details.steps().iter().any(|step| {
+   let steps = details.steps();
+   let reads = steps.iter().any(|step| {
       matches!(step.op, Op::Load { offset, size: 4, .. } if offset == BADGE_NUMBER as isize)
    });
    if !reads {
       return Err("the badge's details read no number where it is expected".to_owned());
    }
-   Ok(BadgeTag {
-      details: details.start,
-      tag:     tag.start,
-   })
+   // what is made is made an element next, in the block after the call
+   let calls: Vec<_> = steps
+      .iter()
+      .filter_map(|step| match step.op {
+         Op::Call(to) => Some((step.at, to)),
+         _ => None,
+      })
+      .collect();
+   let made: Vec<_> = calls.windows(2).filter(|pair| pair[0].1 == tag.start).collect();
+   let [&[_, (element, _)]] = made[..] else {
+      return Err(format!("the details make {} rarity tags", made.len()));
+   };
+   Ok(BadgeTag { details: details.start, tag: element })
 }

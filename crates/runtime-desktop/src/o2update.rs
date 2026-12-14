@@ -40,7 +40,7 @@ const TESTERS: &str =
    "https://raw.githubusercontent.com/2VTA/o2cord/main/update-package/public/debug-access.json";
 const MANIFEST: &str = "update.json";
 const LOADER: &str = "o2cord.dll";
-const LAUNCHER: &str = "o2cord-phoenix.exe";
+pub(crate) const LAUNCHER: &str = "o2cord-phoenix.exe";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -178,6 +178,19 @@ fn offer(release: Release, tell: bool) {
    }
 }
 
+/// The release's launcher. Its checksum is on the list apart from the files, as
+/// builds before 7 refuse a list that names a program.
+pub(crate) fn launcher() -> Result<Vec<u8>, String> {
+   let list: serde_json::Value =
+      serde_json::from_slice(&get(RELEASE, MANIFEST)?).map_err(|_| "the release's list is not JSON")?;
+   let sum = list["launcher"].as_str().ok_or("the release has no launcher")?;
+   let bytes = get(RELEASE, LAUNCHER)?;
+   if !sum.eq_ignore_ascii_case(&sha256(&bytes)) {
+      return Err(format!("{LAUNCHER} did not match its checksum"));
+   }
+   Ok(bytes)
+}
+
 /// How a release's file is downloaded, which the tests stand in for.
 type Get<'a> = &'a dyn Fn(&str) -> Result<Vec<u8>, String>;
 
@@ -233,7 +246,7 @@ fn apply(get: Get<'_>, release: &Release, loader_dir: &Path, plugins: &Path) -> 
 }
 
 /// The folder of the loaded `o2cord.dll`.
-fn loader_dir() -> Result<PathBuf, String> {
+pub(crate) fn loader_dir() -> Result<PathBuf, String> {
    crate::managed::loaded_path()?
       .parent()
       .map(Path::to_path_buf)
