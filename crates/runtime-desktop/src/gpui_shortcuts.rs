@@ -125,8 +125,8 @@ const MUTE: u8 = 1;
 const DEAFEN: u8 = 2;
 
 /// o2cord: makes Discord tell its servers about your voice again, by switching
-/// mute (or, when you are deafened, deafen) and back, as o2cord's FakeVoice
-/// does. Both leave you as you were.
+/// mute (or, when you are deafened, deafen) and back.
+/// Both leave you as you were.
 #[cfg(windows)]
 pub fn resend_voice(deafened: bool) {
    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
