@@ -557,6 +557,13 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
          crate::voice_flags::show(user.parse().unwrap_or(0), muted, deafened)
       })?,
    )?;
+   ui.set(
+      "badgeTag",
+      Function::new(ctx.clone(), |badge: f64, name: Option<String>| {
+         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a badge's number")]
+         crate::badge_tag::name(badge as u32, name)
+      })?,
+   )?;
    #[cfg(windows)]
    ui.set(
       "appIcon",

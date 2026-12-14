@@ -12,6 +12,7 @@ use crate::{
    index::{
       Index,
       Isa,
+      Op,
    },
 };
 
@@ -56,4 +57,40 @@ pub fn banner_color(ix: &Index<'_>) -> Found<usize> {
       })
       .one("BaseUserProfileBanner::render")?;
    Ok(render.start)
+}
+
+/// What draws a badge's details, and the tag in it that names its rarity.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub struct BadgeTag {
+   /// `fn(out, badge directory, badge, ...)`.
+   pub details: usize,
+   /// `fn(out: &mut Tag, rarity: u8) -> out`.
+   pub tag:     usize,
+}
+
+/// Where a badge keeps its number, read by its details.
+pub const BADGE_NUMBER: usize = 0x198;
+
+/// The rarity tag is the one function loading the name of the highest rarity,
+/// and only the badge's details call it.
+pub fn badge_tag(ix: &Index<'_>) -> Found<BadgeTag> {
+   if ix.isa == Isa::Aarch64 {
+      return Err("arm64 not supported yet".to_owned());
+   }
+   let names = ix.text(b"MythicBADGE_DIRECTORY_RARITY_MYTHIC");
+   let [at] = names[..] else {
+      return Err(format!("the highest rarity's name is in {} places", names.len()));
+   };
+   let tag = ix.loaders(at..at + 1).one("the rarity tag")?;
+   let details = tag.callers().one("the badge's details")?;
+   let reads = details.steps().iter().any(|step| {
+      matches!(step.op, Op::Load { offset, size: 4, .. } if offset == BADGE_NUMBER as isize)
+   });
+   if !reads {
+      return Err("the badge's details read no number where it is expected".to_owned());
+   }
+   Ok(BadgeTag {
+      details: details.start,
+      tag:     tag.start,
+   })
 }

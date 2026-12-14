@@ -1889,6 +1889,9 @@ declare namespace Phoenix {
      * your own buttons, whatever its servers were told. Both false to stop.
      */
     showVoice?(userId: string, muted: boolean, deafened: boolean): void;
+    /// o2cord: what the rarity tag of the badge with this number says, in red, instead of "Mythic"
+    /// and its like, or Discord's own again with `null`. Only numbers from 1900000000 on.
+    badgeTag?(badge: number, name: string | null): void;
     /// o2cord: the picture at `address` (from `choosePicture`) on Discord's window and taskbar
     /// button, or Discord's own icon back with `null`. Windows only.
     appIcon?(address: string | null, shape?: "square" | "rounded" | "circle"): boolean;

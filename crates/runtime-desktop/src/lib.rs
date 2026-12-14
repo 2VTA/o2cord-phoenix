@@ -86,6 +86,7 @@ mod title_buttons;
 mod os;
 mod pending_delete;
 mod nameplate_opacity;
+mod badge_tag;
 mod profile_background;
 #[cfg(windows)]
 mod profile_song;
@@ -528,6 +529,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    if X86_CODE {
       views::install(&ix);
       feature("nameplate_opacity", || nameplate_opacity::install(&image, &ix));
+      feature("badge_tag", || badge_tag::install(&image, &ix));
       feature("profile_background", || profile_background::install(&image, &ix));
       feature("server_look", || server_look::install(&image, &ix));
       feature("voice_flags", || voice_flags::install(&image, &ix));
