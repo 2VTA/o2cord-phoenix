@@ -410,7 +410,7 @@ pub fn rendered(message_id: u64, json: Option<&str>) {
 }
 
 /// The author of `message_id`, queueing the store lookup when unknown.
-fn author_of(message_id: u64) -> Option<u64> {
+pub fn author_of(message_id: u64) -> Option<u64> {
    if let Some(&author) = AUTHORS.read().ok()?.get(message_id) {
       return (author != 0).then_some(author);
    }

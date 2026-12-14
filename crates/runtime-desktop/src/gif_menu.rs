@@ -169,6 +169,17 @@ fn install_item(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
+/// Marks the rows of JavaScript plugins.
+pub const JS: u64 = 1 << 62;
+
+fn run(action: u64, gif: PickedGif) {
+   if action & JS == 0 {
+      phoenix_runtime::wasm_gif_press(action, gif);
+   } else if let Some(engine) = phoenix_runtime::engine() {
+      crate::js::ui::press_gif(&engine, action, &gif);
+   }
+}
+
 /// Registers a row while the menu and its host allocator are available.
 pub fn added(action: &WasmGifAction) -> Result<(), UiRefusal> {
    if BUILD.get().is_none() || !gpui::located() {
@@ -285,15 +296,15 @@ unsafe extern "C" fn pressed(
       let _ = (window, app);
       false
    };
-   if !closed {
-      phoenix_runtime::wasm_gif_press(action, gif);
+   if !closed && action & JS == 0 {
+      run(action, gif);
       return;
    }
    let spawned = std::thread::Builder::new()
       .name("sunbird-gif-press".to_owned())
       .spawn(move || {
          std::thread::sleep(std::time::Duration::from_millis(150));
-         phoenix_runtime::wasm_gif_press(action, gif);
+         run(action, gif);
       });
    if let Err(err) = spawned {
       log::warn!("gif menu: starting the press thread: {err}");

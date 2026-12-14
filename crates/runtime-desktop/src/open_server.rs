@@ -75,6 +75,9 @@ fn last_write(files: &Path) -> Option<(PathBuf, SystemTime)> {
 fn server(database: &Path) -> Option<u64> {
    let selected = store::meta(database, "selected").ok()??;
    let selected = serde_json::from_str::<serde_json::Value>(&selected).ok()?;
+   let none = |name: &str| selected.get(name).is_none_or(serde_json::Value::is_null);
+   pictures::set_friends(none("guild_id") && none("channel_id"));
+   pictures::set_channel(selected.get("channel_id").and_then(|id| id.as_str()?.parse().ok()).unwrap_or(0));
    Some(
       selected
          .get("guild_id")

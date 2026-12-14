@@ -208,8 +208,12 @@ pub mod buttons {
       Account,
       /// o2cord: the bar at the top of the window, left of Inbox.
       Title,
+      /// o2cord: beside the GIF picker's search bar.
+      Gif,
    }
 
+   /// Buttons kept by [`crate::gif_picker`], so always empty.
+   static GIF: Mutex<Vec<Button>> = Mutex::new(Vec::new());
    static TITLE: Mutex<Vec<Button>> = Mutex::new(Vec::new());
    /// The plugins whose button opens their own page, by button id.
    static PAGES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
@@ -222,6 +226,7 @@ pub mod buttons {
          Place::Composer => &BUTTONS,
          Place::Account => &ACCOUNT,
          Place::Title => &TITLE,
+         Place::Gif => &GIF,
       }
    }
 
@@ -231,6 +236,9 @@ pub mod buttons {
 
    /// Adds or replaces the button with `button.id` in `place` and redraws.
    pub fn set(place: Place, button: Button) {
+      if place == Place::Gif {
+         return crate::gif_picker::set_button(button, Vec::new());
+      }
       let mut buttons = list(place).lock().unwrap_or_else(PoisonError::into_inner);
       match buttons.iter_mut().find(|known| known.id == button.id) {
          Some(known) => *known = button,
@@ -239,7 +247,7 @@ pub mod buttons {
       drop(buttons);
       match place {
          Place::Composer => invalidate_composers(),
-         Place::Account | Place::Title => accessories::invalidate_discord_windows(),
+         Place::Account | Place::Title | Place::Gif => accessories::invalidate_discord_windows(),
       }
    }
 
@@ -430,6 +438,10 @@ pub mod buttons {
 
    /// Stops drawing the buttons `ids`, wherever they are.
    pub fn remove(ids: &[u64]) {
+      for id in ids {
+         crate::gif_picker::remove(*id);
+         crate::gif_menu::removed(*id);
+      }
       PAGES
          .lock()
          .unwrap_or_else(PoisonError::into_inner)

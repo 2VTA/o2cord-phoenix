@@ -193,6 +193,27 @@ thread_local! {
    static SCALED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// o2cord: lets [`crate::o2ink`] see where the panels of `scene` are.
+///
+/// # Safety
+///
+/// As for [`scale_scene_radii`].
+#[cfg(windows)]
+unsafe fn watch_panels(scene: usize) {
+   let _ = std::panic::catch_unwind(|| {
+      let found = SCENE.get()?;
+      // SAFETY: forwarded from the caller.
+      let (cap, ptr, len) = unsafe { vec_at(scene, found.quads)? };
+      if ptr == 0 || len > cap || len > MAX_PRIMITIVES {
+         return None;
+      }
+      // SAFETY: `ptr` holds `len` live quads, which only this thread draws.
+      let quads = unsafe { std::slice::from_raw_parts_mut(ptr as *mut u8, len * QUAD_SIZE) };
+      crate::o2ink::watch(quads, QUAD_SIZE);
+      Some(())
+   });
+}
+
 /// [`scale_scene_radii`], unless the draw entry hook already scaled `scene`.
 ///
 /// # Safety
@@ -276,7 +297,10 @@ mod abi {
          return 0;
       };
       // SAFETY: `a1` (`rdx`) is `&Scene`; `_guard` restores radii on exit.
-      let _guard = unsafe { super::scale_once(a1) };
+      let _guard = unsafe {
+         super::watch_panels(a1);
+         super::scale_once(a1)
+      };
       let _draw = super::NativeDraw::enter(a0);
       // SAFETY: forwarding Win64 register arguments to `orig`.
       unsafe { orig(a0, a1, a2, a3) }

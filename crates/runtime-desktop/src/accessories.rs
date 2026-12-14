@@ -583,14 +583,15 @@ impl BodyColor {
 /// How plugins recolor `message_id`'s body text, for the body detour (called
 /// inside `MessageRow::render`). The last tint wins over every text color.
 fn cached_body_color(message_id: u64) -> Option<BodyColor> {
-   let cache = CACHE.read().ok()?;
-   let items = cache.get(message_id)?.shown();
-   let last = |color: fn(&RenderedAccessory) -> Option<u32>| items.iter().rev().find_map(color);
-   let color = last(|item| item.tint)
-      .map(BodyColor::Tint)
-      .or_else(|| last(|item| item.text_color).map(BodyColor::Mix));
-   drop(cache);
-   color
+   let asked = CACHE.read().ok().and_then(|cache| {
+      let items = cache.get(message_id)?.shown();
+      let last = |color: fn(&RenderedAccessory) -> Option<u32>| items.iter().rev().find_map(color);
+      last(|item| item.tint)
+         .map(BodyColor::Tint)
+         .or_else(|| last(|item| item.text_color).map(BodyColor::Mix))
+   });
+   // o2cord: without one, a little of the color of the author's role.
+   asked.or_else(|| crate::name_colors::message(message_id).map(BodyColor::Mix))
 }
 
 /// Converts plugin ARGB (`0xAARRGGBB`, with `0x00RRGGBB` treated as opaque)

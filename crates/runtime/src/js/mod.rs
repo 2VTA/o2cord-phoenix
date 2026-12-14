@@ -29,6 +29,8 @@ use std::{
    io::ErrorKind,
    sync::{
       Arc,
+      Mutex,
+      PoisonError,
       atomic::{
          AtomicBool,
          AtomicU64,
@@ -175,6 +177,14 @@ const PLATFORM: &str = if cfg!(target_os = "android") {
 } else {
    "linux"
 };
+
+/// o2cord: how many KB each plugin took as it was last turned on.
+static PLUGIN_MEMORY: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+
+/// o2cord: how many KB `name` took as it was last turned on.
+pub fn plugin_memory(name: &str) -> Option<u32> {
+   PLUGIN_MEMORY.lock().unwrap_or_else(PoisonError::into_inner).get(name).copied()
+}
 
 pub struct Engine {
    runtime:  Runtime,
@@ -514,9 +524,16 @@ impl Engine {
       })
    }
 
+   /// o2cord: how many bytes everything the plugins made takes.
+   #[must_use]
+   pub fn heap(&self) -> i64 {
+      self.runtime.memory_usage().memory_used_size
+   }
+
    /// Evaluates `name` with a fresh `phoenix` object, recording any error,
    /// which it also returns.
    fn eval(&mut self, name: &str) -> Option<SourceError> {
+      let before = self.heap();
       let loaded = self.plugins.get(name)?;
       let source = loaded.source.as_str();
       let outcome = (name != CONSOLE)
@@ -550,10 +567,15 @@ impl Engine {
          // What it registered before it threw would otherwise stay live.
          self.unload(name);
       }
+      let used = (self.heap() - before) / 1024;
       let loaded = self.plugins.get_mut(name)?;
       match outcome {
          Ok(()) => {
-            log::info!("loaded plugin {name}");
+            log::info!("loaded plugin {name}, {used} KB");
+            PLUGIN_MEMORY
+               .lock()
+               .unwrap_or_else(PoisonError::into_inner)
+               .insert(name.to_owned(), u32::try_from(used).unwrap_or(0));
             loaded.state = PluginState::On;
             None
          },
@@ -1116,6 +1138,10 @@ fn api<'js>(
    api.set(
       "openServer",
       Function::new(ctx.clone(), || crate::pictures::server().to_string())?,
+   )?;
+   api.set(
+      "tried",
+      Function::new(ctx.clone(), |ctx: Ctx<'js>, kind: String| ctx.json_parse(crate::tried::on(&kind)))?,
    )?;
    api.set(
       "nameplateOpacity",

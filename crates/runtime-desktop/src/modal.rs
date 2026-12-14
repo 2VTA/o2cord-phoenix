@@ -211,6 +211,15 @@ pub enum ModalSection {
       /// The Terminal profile frame around it, with this on its top edge.
       frame:  Option<String>,
    },
+   /// o2cord: draws nothing of the window but a picture in the middle of
+   /// Discord, as large as fits: no card, no title, no buttons. A right press on
+   /// it opens `menu` at the pointer.
+   Lightbox {
+      url:      String,
+      shape:    (u32, u32),
+      menu:     Vec<(String, OnPress)>,
+      on_press: OnPress,
+   },
    /// o2cord: drawn over the dialog's title line, left of its X.
    Header {
       page:     u64,
@@ -1428,6 +1437,9 @@ unsafe fn scrim_press(
       // SAFETY: `propagate_event` is a `bool` in `App`, located by `sigs`.
       unsafe { app.add(sym.propagate_event).write(0) };
       if !PRESS_IN_CARD.swap(false, Ordering::Relaxed) {
+         if take_menu() {
+            return;
+         }
          close_active();
       }
    });
@@ -3008,7 +3020,7 @@ unsafe extern "C" fn settings_layer_detour(
          let notices = unsafe { crate::notices::build(window, app) };
          (scrim, notices)
       });
-      if scrim.is_none() && notices.is_none() && !crate::o2crt::covers() {
+      if scrim.is_none() && notices.is_none() && !crate::o2crt::covers() && crate::o2ink::look().is_none() {
          return;
       }
       if scrim.is_some() {
@@ -3022,6 +3034,9 @@ unsafe extern "C" fn settings_layer_detour(
          s.lengths(&s.at.inset, gpui_px(0.0));
          s.lengths(&s.at.size, W_FULL);
       });
+      if let Some(mut under) = gpui::with_app(app, crate::o2ink::under_settings) {
+         gpui::push_any(&mut over, &mut under);
+      }
       // SAFETY: takes the rendered Settings `AnyElement` out of `sret`; a
       // replacement is written back below either way.
       let mut settings = unsafe { ptr::read(sret) };
@@ -3371,6 +3386,144 @@ fn build_box(section: &ModalSection, body: RawDiv, shown: f32, interactive: bool
       on_mouse_down(&mut card, &CARD_PRESS_VTBL);
    }
    Some(gpui::push_div(host, card))
+}
+
+/// o2cord: where the open menu of a [`ModalSection::Lightbox`] is, and of which one.
+static PICTURE_MENU: Mutex<Option<(u64, [f32; 2])>> = Mutex::new(None);
+
+/// Closes the open menu of a picture. False when there was none.
+fn take_menu() -> bool {
+   let open = PICTURE_MENU.lock().unwrap_or_else(PoisonError::into_inner).take().is_some();
+   if open {
+      force_redraw();
+   }
+   open
+}
+
+/// A press on a [`ModalSection::Lightbox`]'s picture: `data` is what a left one
+/// does, as [`modal_press`] has it.
+unsafe fn picture_press(
+   data: *const u8,
+   event: *const c_void,
+   phase: u8,
+   hitbox: *const c_void,
+   window: *const c_void,
+   _app: *mut u8,
+) {
+   /// `gpui::MouseDownEvent`: its position comes first, its button as in
+   /// [`crate::double_click`].
+   const BUTTON: usize = 0x10;
+   const LEFT: u8 = 2;
+   const RIGHT: u8 = 3;
+   let _ = std::panic::catch_unwind(|| {
+      if phase != PHASE_BUBBLE || event.is_null() || !hovered(hitbox, window) {
+         return;
+      }
+      PRESS_IN_CARD.store(true, Ordering::Relaxed);
+      // SAFETY: GPUI passes the live `&MouseDownEvent`.
+      let (at, button) =
+         unsafe { (event.cast::<[f32; 2]>().read_unaligned(), event.cast::<u8>().add(BUTTON).read()) };
+      if button == RIGHT {
+         let instance = active_modal().instance_id;
+         *PICTURE_MENU.lock().unwrap_or_else(PoisonError::into_inner) = Some((instance, at));
+         force_redraw();
+      } else if button == LEFT
+         && !take_menu()
+         && let Some(ModalAction::PageButton(press)) = lookup_modal_action((data as u64).wrapping_sub(1))
+      {
+         page_work(move || press());
+      }
+   });
+}
+
+static PICTURE_PRESS_VTBL: RcFnVtbl = RcFnVtbl::zst(picture_press as *const c_void);
+
+/// o2cord: draws a [`ModalSection::Lightbox`].
+fn build_lightbox(section: &ModalSection, shown: f32, interactive: bool, instance: u64) -> Option<RawDiv> {
+   const MENU: f32 = 188.0;
+   const ROW: f32 = 32.0;
+   const EDGE: f32 = 8.0;
+   let ModalSection::Lightbox {
+      url,
+      shape: (wide, high),
+      menu,
+      on_press,
+   } = section
+   else {
+      return None;
+   };
+   let window = crate::o2crt::window_size().unwrap_or((1100.0, 700.0));
+   let (wide, high) = (side((*wide).max(1)), side((*high).max(1)));
+   let scale = (window.0 * 0.8 / wide).min(window.1 * 0.8 / high);
+   let size = [(wide * scale).round(), (high * scale).round()];
+
+   let mut scrim = gpui::filling()?;
+   gpui::style_div(&mut scrim, |s| s.solid_background([0.0, 0.0, 0.0, 0.8 * shown]));
+   let mut card = gpui::raw_div()?;
+   gpui::style_div(&mut card, |s| {
+      s.float(s.at.flex_shrink, 0.0);
+      s.length(s.at.size[0], gpui_px(size[0]));
+      s.length(s.at.size[1], gpui_px(size[1]));
+      if shown < 1.0 {
+         s.float(s.at.opacity, shown);
+      }
+   });
+   let mut image =
+      gpui::cover_any(&crate::own_pictures::drawn(url), W_FULL, W_FULL, gpui_px(8.0))?;
+   gpui::push_any(&mut card, &mut image);
+   if interactive {
+      let action = register_modal_action(ModalAction::PageButton(Arc::clone(on_press)));
+      on_mouse_down(&mut scrim, &SCRIM_PRESS_VTBL);
+      listen_mouse_down(&mut card, (action + 1) as *mut u8, &PICTURE_PRESS_VTBL);
+   }
+   scrim = gpui::push_div(scrim, card);
+
+   let open = *PICTURE_MENU.lock().unwrap_or_else(PoisonError::into_inner);
+   let Some((_, at)) = open.filter(|&(of, _)| of == instance && interactive) else {
+      return Some(scrim);
+   };
+   let tall = ROW * side(u32::try_from(menu.len()).ok()?) + 2.0 * EDGE;
+   // Kept inside the window, as Discord's own menus are.
+   let left = at[0].min(window.0 - MENU - EDGE).max(0.0);
+   let top = at[1].min(window.1 - tall - EDGE).max(0.0);
+   let token = |name: &str, or: u32| {
+      crate::mana_theme::read_token(name)
+         .map_or_else(|| argb_to_hsla(or), |color| crate::mana_theme::color_to_hsla(color, Some(1.0)))
+   };
+   let pal = crate::mana_theme::sunbird_palette();
+   let mut list = placed(top, left, MENU, tall)?;
+   gpui::style_div(&mut list, |s| {
+      s.lengths(&s.at.padding, gpui_px(EDGE));
+      s.lengths(&s.at.corner_radii, gpui_px(8.0));
+      s.lengths(&s.at.border_widths, gpui_px(1.0));
+      s.hsla(s.at.border_color, crate::mana_theme::color_to_hsla(pal.border, Some(0.24)));
+      s.solid_background(token("background-surface-high", 0xFF1E_1F22));
+   });
+   on_mouse_down(&mut list, &CARD_PRESS_VTBL);
+   for (index, (label, press)) in menu.iter().enumerate() {
+      let mut row = gpui::h_row(0.0, false)?;
+      gpui::style_div(&mut row, |s| {
+         s.length(s.at.size[0], W_FULL);
+         s.length(s.at.size[1], gpui_px(ROW));
+         s.set(s.at.align_items, ALIGN_CENTER);
+         s.pad_xy(EDGE, 0.0);
+         s.lengths(&s.at.corner_radii, gpui_px(4.0));
+      });
+      gpui::hover_background(
+         &mut row,
+         &format!("o2cord-picture-menu-{index}"),
+         crate::mana_theme::color_to_hsla(pal.text, Some(0.10)),
+      );
+      gpui::pointing(&mut row);
+      let press = Arc::clone(press);
+      let action = register_modal_action(ModalAction::PageButton(Arc::new(move || {
+         take_menu();
+         press();
+      })));
+      listen_mouse_down(&mut row, (action + 1) as *mut u8, &MODAL_PRESS_VTBL);
+      list = gpui::push_div(list, gpui::push_div(row, gpui::line(label, token("text-default", 0xFFDB_DEE1), 14.0)?));
+   }
+   Some(gpui::push_div(scrim, list))
 }
 
 /// o2cord's Terminal profile frame around a box: the white edge with a light
@@ -3808,7 +3961,7 @@ fn build_page_body(
             block = gpui::push_div(block, row);
             body = gpui::push_div(body, block);
          },
-         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Header { .. } | ModalSection::Adorn { .. } | ModalSection::Box { .. } => {},
+         ModalSection::Footer(_) | ModalSection::Dialog { .. } | ModalSection::Header { .. } | ModalSection::Adorn { .. } | ModalSection::Box { .. } | ModalSection::Lightbox { .. } => {},
          ModalSection::Text { title, text } => {
             let mut block = titled_block(6.0, None, title.as_deref())?;
             for line in text.lines() {
@@ -4836,6 +4989,12 @@ fn build_overlay(window: *mut c_void, app: *mut c_void) -> Option<RawDiv> {
          schedule_next_frame(window, app);
       }
       return build_box(section, body, progress.clamp(0.0, 1.0), interactive);
+   }
+   if let Snapshot::Page(spec) = &modal_snapshot
+      && let Some(section @ ModalSection::Lightbox { .. }) =
+         spec.sections.iter().find(|section| matches!(section, ModalSection::Lightbox { .. }))
+   {
+      return build_lightbox(section, progress.clamp(0.0, 1.0), interactive, instance_id);
    }
    let append = |div: &mut RawDiv, child: RawDiv| {
       *div = gpui::push_div(std::mem::replace(div, RawDiv::zeroed()), child);

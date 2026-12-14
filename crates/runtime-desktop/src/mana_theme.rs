@@ -773,7 +773,8 @@ pub fn apply_file(themes_dir: &Path, file: &str) -> Result<bool, String> {
    let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
    // A pick can turn a token a default leaves out on, as startup sees it.
    let parsed = parsed.with_picked(state.config.picked(file));
-   if !parsed.is_active() {
+   // o2cord: SplatInk works its colours out itself (`crate::o2ink`), its file has none.
+   if !parsed.is_active() && file != crate::o2ink::FILE {
       return Err(format!("theme {file} sets no supported tokens"));
    }
    let combined = if state.config.quick_css.trim().is_empty() {
@@ -1898,8 +1899,9 @@ fn build_active_colors(
    spec: Option<&CachedSpec>,
 ) -> (AlignedBuf, ThemeMode, usize, Option<f32>) {
    let mut table = base.clone();
+   let inked = if base_mode == ThemeMode::Dark { ink(hooks, &mut table) } else { 0 };
    let Some(spec) = spec else {
-      let hits = tint(hooks, &mut table, base_mode);
+      let hits = inked + tint(hooks, &mut table, base_mode);
       return (table, base_mode, hits, None);
    };
    let mut resolved = spec.for_mode(base_mode);
@@ -1913,7 +1915,7 @@ fn build_active_colors(
       opaque = resolved.opaque(lowest);
       resolved = &opaque;
    }
-   let mut hits = 0usize;
+   let mut hits = inked;
    for (name, color) in &resolved.tokens {
       if let Some(ptr) = lookup_token_mut(hooks.get_mut, &mut table, name) {
          // SAFETY: `lookup_token_mut` verified `ptr` is 4-aligned and inside `table`.
@@ -1923,6 +1925,29 @@ fn build_active_colors(
    }
    hits += tint(hooks, &mut table, resolved.mode);
    (table, resolved.mode, hits, resolved.radius_scale)
+}
+
+/// o2cord: gives every colour of Discord's what [`crate::o2ink`] makes of it,
+/// and returns how many there were.
+fn ink(hooks: &Hooks, table: &mut AlignedBuf) -> usize {
+   let mut hits = 0;
+   if let Some(recolor) = crate::o2ink::recolor() {
+      for word in &mut table.words {
+         // Two colours to a word.
+         let pair = [*word as u32, (*word >> 32) as u32]
+            .map(|color| recolor(Color::from_rgba_u32(color)).to_rgba_u32());
+         *word = u64::from(pair[0]) | u64::from(pair[1]) << 32;
+         hits += 2;
+      }
+   }
+   for (name, color) in crate::o2ink::named().into_iter().flatten() {
+      if let Some(ptr) = lookup_token_mut(hooks.get_mut, table, name) {
+         // SAFETY: `lookup_token_mut` verified `ptr` is 4-aligned and inside `table`.
+         unsafe { ptr.write(color.to_rgba_u32()) };
+         hits += 1;
+      }
+   }
+   hits
 }
 
 /// Makes the surfaces see-through that [`crate::server_look`] wants so, and

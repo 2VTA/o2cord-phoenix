@@ -72,9 +72,12 @@ mod o2music;
 #[cfg(windows)]
 mod o2voice;
 mod o2crt;
+mod o2ink;
+mod o2lean;
 mod o2paint;
 mod o2debug;
 mod o2dev;
+pub mod o2hold;
 mod o2themes;
 mod o2update;
 mod notices;
@@ -127,6 +130,7 @@ mod channel;
 #[path = "../../inject/src/version_info.rs"]
 mod version_info;
 mod views;
+mod name_colors;
 mod voice_flags;
 #[cfg(windows)]
 mod window_controls;
@@ -461,6 +465,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    };
 
    no_tracking::early(home);
+   #[cfg(windows)]
+   o2lean::watch_device();
    phoenix_runtime::set_platform(&Desktop);
    let image = phoenix_runtime::target()?;
    located::load(&image, home);
@@ -534,6 +540,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
       feature("badge_tag", || badge_tag::install(&image, &ix));
       feature("profile_background", || profile_background::install(&image, &ix));
       feature("server_look", || server_look::install(&image, &ix));
+      feature("name_colors", || name_colors::install(&image, &ix));
       feature("voice_flags", || voice_flags::install(&image, &ix));
       feature("voice_tile", || voice_tile::install(&image, &ix));
       #[cfg(windows)]

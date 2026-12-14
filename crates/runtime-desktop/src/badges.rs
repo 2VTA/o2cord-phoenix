@@ -130,6 +130,12 @@ unsafe fn media_fetch_detour(
          // `libdiscord_media`.
          let bytes = unsafe { slice::from_raw_parts(url_ptr, url_len) };
          let url = str::from_utf8(bytes).ok()?;
+         if !url.contains(MARKER)
+            && unwrap_number(url).is_none()
+            && let Some(lighter) = crate::o2lean::smaller(url)
+         {
+            return Some(gpui::intern_str(&lighter));
+         }
          let decoded = unwrap_number(url).or_else(|| unwrap_badge_url(url))?;
          let decoded = crate::own_pictures::served(&decoded).unwrap_or(decoded);
          let asked = url.rsplit_once(['.', '/']).map_or("", |(_, end)| end);

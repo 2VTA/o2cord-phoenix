@@ -108,3 +108,9 @@
 !web/plugins/platform-indicators/
 !web/plugins/platform-indicators/*.svg
 !web/plugins/platform-indicators/*.png
+
+!crates/runtime-desktop/themes/
+!crates/runtime-desktop/themes/*.css
+!crates/runtime-desktop/themes/*.txt
+!crates/runtime-desktop/themes/private/
+!crates/runtime-desktop/themes/private/*.css

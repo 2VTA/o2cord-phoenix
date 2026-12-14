@@ -67,6 +67,7 @@ pub mod remote;
 pub mod repos;
 pub mod store;
 pub mod traffic;
+pub mod tried;
 pub mod update;
 pub mod wasm;
 

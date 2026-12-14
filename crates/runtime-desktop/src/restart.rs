@@ -135,7 +135,7 @@ unsafe extern "system" fn create_process_detour(
       std::mem::transmute::<*mut c_void, CreateProcessW>(CREATE_PROCESS.load(Ordering::Acquire))
    };
    // SAFETY: CreateProcessW takes a NUL-terminated command line or null.
-   let mut relaunch = unsafe { is_relaunch(command) }
+   let mut relaunch = unsafe { is_relaunch(command) || is_new_discord(command) }
       .then(relaunch_command)
       .flatten();
    let (app, command) = match &mut relaunch {
@@ -182,6 +182,51 @@ unsafe fn is_relaunch(command: *const u16) -> bool {
    })
 }
 
+/// o2cord: whether `command` opens the Discord of an update, which would come up
+/// without o2cord.
+///
+/// # Safety
+///
+/// `command` is null or NUL-terminated.
+unsafe fn is_new_discord(command: *const u16) -> bool {
+   if command.is_null() {
+      return false;
+   }
+   let mut len = 0;
+   // SAFETY: NUL-terminated per the caller.
+   while unsafe { *command.add(len) } != 0 {
+      len += 1;
+   }
+   // SAFETY: `len` units were just read.
+   let line = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(command, len) });
+   std::env::current_exe().is_ok_and(|me| opens_update(&me, &line))
+}
+
+/// Whether `line` starts Discord from another version's folder than `me`, and
+/// asks for nothing else: Discord's own helper runs carry flags of their own.
+fn opens_update(me: &std::path::Path, line: &str) -> bool {
+   let line = line.trim_start();
+   let (program, rest) = match line.strip_prefix('"') {
+      Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+      None => match line.to_ascii_lowercase().find(".exe") {
+         Some(end) => line.split_at(end + 4),
+         None => return false,
+      },
+   };
+   if !(rest.trim().is_empty() || rest.trim() == "--start-inactive") {
+      return false;
+   }
+   let lower = |path: &str| path.to_ascii_lowercase();
+   let me = lower(&me.to_string_lossy());
+   let mine: Vec<&str> = me.rsplitn(3, '\\').collect();
+   let theirs = lower(program);
+   let theirs: Vec<&str> = theirs.rsplitn(3, '\\').collect();
+   let ([name, folder, root], [other_name, other_folder, other_root]) = (&mine[..], &theirs[..]) else {
+      return false;
+   };
+   name == other_name && root == other_root && folder != other_folder && other_folder.starts_with("phoenix-")
+}
+
 /// The launcher and its command line, waiting for this process to exit,
 /// both NUL-terminated.
 fn relaunch_command() -> Option<(Vec<u16>, Vec<u16>)> {
@@ -202,4 +247,22 @@ fn relaunch_command() -> Option<(Vec<u16>, Vec<u16>)> {
 
 fn wide(text: &OsStr) -> Vec<u16> {
    text.encode_wide().chain([0]).collect()
+}
+
+#[cfg(test)]
+mod tests {
+   use super::opens_update;
+
+   #[test]
+   fn only_another_versions_discord_is_an_update() {
+      let me = std::path::Path::new(r"C:\Users\a b\AppData\Local\Discord\phoenix-2.0.1\Discord.exe");
+      let is = |line: &str| opens_update(me, line);
+      assert!(is(r#""C:\Users\a b\AppData\Local\Discord\phoenix-2.0.2\Discord.exe""#));
+      assert!(is(r#""c:\users\a b\appdata\local\discord\phoenix-2.0.2\discord.exe" --start-inactive"#));
+      assert!(!is(r#""C:\Users\a b\AppData\Local\Discord\phoenix-2.0.1\Discord.exe""#));
+      assert!(!is(r#""C:\Users\a b\AppData\Local\Discord\phoenix-2.0.2\Discord.exe" --phoenix-install"#));
+      assert!(!is(r#""C:\Users\a b\AppData\Local\DiscordPTB\phoenix-2.0.2\Discord.exe""#));
+      assert!(!is(r#""C:\Windows\System32\cmd.exe""#));
+      assert!(!is(""));
+   }
 }

@@ -7,7 +7,8 @@
 //! "open with Windows" entry open `open-discord.exe`, a copy of o2cord's launcher
 //! which opens plain Discord whenever o2cord is not there.
 //!
-//! Done at every start, since Discord writes its shortcuts again when it updates.
+//! Done at every start and then every minute, since Discord writes its shortcuts
+//! again when it updates, which is often while it is open.
 //! Nothing of Discord's own files is changed, and o2cord's uninstaller points
 //! everything back.
 
@@ -66,6 +67,10 @@ use windows::{
 
 /// Discord's own work at its start is over by then, its shortcuts included.
 const AFTER: Duration = Duration::from_secs(20);
+/// An update is put in place while Discord runs, and it may be closed soon after.
+const EVERY: Duration = Duration::from_secs(60);
+/// The starter may have to be downloaded, which is not tried every minute.
+const AFTER_FAILING: Duration = Duration::from_secs(30 * 60);
 
 const STARTER: &str = "open-discord.exe";
 /// In a launcher that can be a [`STARTER`]: older ones know nothing of it.
@@ -84,10 +89,21 @@ struct Discord {
 pub fn install() {
    let _ = std::thread::Builder::new().name("o2cord-start-points".to_owned()).spawn(|| {
       std::thread::sleep(AFTER);
-      match route() {
-         Ok(Some(changed)) => log::info!("start points: {changed} of Discord's own now open o2cord"),
-         Ok(None) => {},
-         Err(why) => log::warn!("start points: {why}"),
+      // SAFETY: this thread is ours and uses COM for nothing else.
+      let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+      loop {
+         let wait = match route() {
+            Ok(Some(changed)) => {
+               log::info!("start points: {changed} of Discord's own now open o2cord");
+               EVERY
+            },
+            Ok(None) => EVERY,
+            Err(why) => {
+               log::warn!("start points: {why}");
+               AFTER_FAILING
+            },
+         };
+         std::thread::sleep(wait);
       }
    });
 }
@@ -100,8 +116,6 @@ fn route() -> Result<Option<usize>, String> {
       return Ok(None); // Discord's own icon opens the classic app, which is not ours to change
    }
    let starter = starter()?;
-   // SAFETY: this thread is ours and uses COM for nothing else.
-   let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
    let mut changed = 0;
    for link in links() {
       match retarget(&link, &discord, &starter) {

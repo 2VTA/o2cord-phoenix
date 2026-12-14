@@ -34,8 +34,6 @@ pub struct LauncherConfig {
    /// Unlocks unsupported developer tools (like installing any Discord build
    /// from manifests on Windows) and marks `/debug` reports accordingly.
    pub developer_mode:     bool,
-   /// o2cord: shows the developer's buttons that add and delete files.
-   pub debug_tools:        bool,
    /// Where the launcher fetches the loader from on its next start, which
    /// the runtime's update checks follow from then on.
    pub channel:            Channel,
@@ -52,7 +50,6 @@ impl Default for LauncherConfig {
          patch_build_expiry: false,
          no_tracking:        true,
          developer_mode:     false,
-         debug_tools:        false,
          channel:            Channel::Stable,
       }
    }
@@ -84,7 +81,6 @@ impl LauncherConfig {
             "patch_build_expiry" => config.patch_build_expiry = value,
             "no_tracking" => config.no_tracking = value,
             "developer_mode" => config.developer_mode = value,
-            "debug_tools" => config.debug_tools = value,
             _ => {},
          }
       }
@@ -94,15 +90,14 @@ impl LauncherConfig {
    #[must_use]
    pub fn render(self) -> String {
       let mut text = format!(
-         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\npatch_build_expiry={}\nno_tracking={}\ndeveloper_mode={}\ndebug_tools={}\n",
+         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\npatch_build_expiry={}\nno_tracking={}\ndeveloper_mode={}\n",
          self.onboarded,
          self.auto_start,
          self.start_minimized,
          self.auto_update,
          self.patch_build_expiry,
          self.no_tracking,
-         self.developer_mode,
-         self.debug_tools
+         self.developer_mode
       );
       text.push_str("channel=");
       text.push_str(self.channel.name());
@@ -245,7 +240,6 @@ mod tests {
          patch_build_expiry: false,
          no_tracking:        false,
          developer_mode:     true,
-         debug_tools:        true,
          channel:            Channel::Prerelease,
       };
       assert_eq!(LauncherConfig::parse(&config.render()), config);

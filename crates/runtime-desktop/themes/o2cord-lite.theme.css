@@ -1,0 +1,17 @@
+/**
+ * @name Low Memory
+ * @description Plain and light: smaller pictures that stand still, and memory Discord no longer uses goes back to Windows.
+ * @author o2cord
+ * @mode dark
+ * @param pictures select Smallest|Small|Discord_sizes Picture sizes
+ * @param still switch on Avatars, banners and emoji stand still
+ * @param gifs switch on GIFs in messages stand still
+ */
+:root {
+  --bg-primary: #161619;
+  --bg-secondary: #121214;
+  --bg-tertiary: #0e0e10;
+  --bg-elevated: #1f1f23;
+  --channeltextarea-background: #1c1c20;
+  --ui-border-color: #28282d;
+}

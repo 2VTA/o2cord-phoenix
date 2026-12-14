@@ -586,7 +586,7 @@ fn as_picture() -> bool {
 
 fn boot() -> Boot {
    let height = HEIGHT.load(Ordering::Relaxed) as f32;
-   let build = format!("O2CORD BIOS  build {}", crate::o2update::BUILD);
+   let build = format!("O2CORD BIOS  {}", crate::o2update::named(crate::o2update::BUILD));
    let own = own_picture();
    let moving = own.as_ref().is_some_and(|own| own.1);
    let shown = own.as_ref().filter(|_| as_picture()).and_then(|(path, moving)| {
@@ -844,9 +844,28 @@ pub fn take_art(from: &std::path::Path) -> Result<(), String> {
    }
 }
 
-/// The height of Discord's window, in the pixels its sizes are in.
-#[cfg(windows)]
 fn window_height() -> Option<f32> {
+   window_size().map(|(_, high)| high)
+}
+
+/// How wide and high Discord's window is, in the pixels its sizes are in. While
+/// another program is in front, as it was last.
+pub fn window_size() -> Option<(f32, f32)> {
+   static LAST: Mutex<Option<(f32, f32)>> = Mutex::new(None);
+   let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+   *last = active_window_size().or(*last);
+   *last
+}
+
+static DPI: AtomicU32 = AtomicU32::new(96);
+
+/// How many of the screen's pixels one of the window's own is.
+pub fn window_scale() -> f32 {
+   DPI.load(Ordering::Relaxed) as f32 / 96.0
+}
+
+#[cfg(windows)]
+fn active_window_size() -> Option<(f32, f32)> {
    #[link(name = "user32")]
    unsafe extern "system" {
       fn GetActiveWindow() -> isize;
@@ -862,11 +881,13 @@ fn window_height() -> Option<f32> {
    }
    // SAFETY: a window of this thread's.
    let dpi = unsafe { GetDpiForWindow(window) }.max(96);
-   Some((area[3] - area[1]) as f32 * 96.0 / dpi as f32).filter(|&high| high > 200.0)
+   DPI.store(dpi, Ordering::Relaxed);
+   let pixels = |length: i32| length as f32 * 96.0 / dpi as f32;
+   Some((pixels(area[2] - area[0]), pixels(area[3] - area[1]))).filter(|&(_, high)| high > 200.0)
 }
 
 #[cfg(not(windows))]
-fn window_height() -> Option<f32> {
+const fn active_window_size() -> Option<(f32, f32)> {
    None
 }
 

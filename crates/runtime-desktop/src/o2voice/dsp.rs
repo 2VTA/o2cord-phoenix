@@ -437,6 +437,70 @@ fn wobble(rate: f32, frequency: f32, middle: f32, depth: f32, feedback: f32) -> 
    Box::new(move |x| delay.run(x, sine.next().mul_add(depth, middle) * rate))
 }
 
+/// The voice's words on a hum of one note, like a machine that only knows how
+/// to say them: how loud each band of the voice is, put on the same band of a
+/// buzz at `note` hertz.
+fn machine(rate: f32, note: f32, mix: f32, noise: &Noise) -> Node {
+   const BANDS: usize = 14;
+   let mut bands: Vec<(Filter, Filter, f32)> = (0..BANDS)
+      .map(|at| {
+         let frequency = 220.0 * (7200.0_f32 / 220.0).powf(at as f32 / (BANDS - 1) as f32);
+         let band = || Filter::new(rate, Kind::Band, frequency, 4.2, 0.0);
+         (band(), band(), 0.0)
+      })
+      .collect();
+   let (mut phase, step) = (0.0_f32, note / rate);
+   let mut breath = noise.clone();
+   // Up quickly, down slower, so no word runs into the next.
+   let (up, down) = (1.0 - (-1.0 / (0.004 * rate)).exp(), 1.0 - (-1.0 / (0.022 * rate)).exp());
+   Box::new(move |x| {
+      phase = (phase + step).fract();
+      let hum = phase.mul_add(2.0, -1.0) + breath.wave() * 0.18;
+      let mut y = 0.0;
+      for (voice, buzz, loud) in &mut bands {
+         let now = voice.run(x).abs();
+         *loud += (now - *loud) * if now > *loud { up } else { down };
+         y += buzz.run(hum) * *loud;
+      }
+      x.mul_add(1.0 - mix, y * 9.0 * mix)
+   })
+}
+
+/// Now and then a piece of a word sticks and is said again a few times, and
+/// some of those times lower.
+fn glitch(rate: f32, noise: &Noise) -> Node {
+   let mut random = noise.clone();
+   let mut line = vec![0.0_f32; (rate * 0.12) as usize];
+   let (mut at, mut loud) = (0, 0.0_f32);
+   // What is left of it, the piece's length, how fast it plays, and the place in it.
+   let (mut left, mut piece, mut speed, mut place) = (0_usize, 1_usize, 1.0_f32, 0.0_f32);
+   let mut wait = (rate * 2.0) as usize;
+   let fade = (rate * 0.003) as usize;
+   Box::new(move |x| {
+      let size = line.len();
+      if left > 0 {
+         left -= 1;
+         let here = place as usize % piece;
+         place += speed;
+         // `at` stays where it was: the piece is what came just before it.
+         return line[(at + size - piece + here) % size] * edge(here, piece, fade);
+      }
+      line[at] = x;
+      at = (at + 1) % size;
+      loud += (x.abs() - loud) * 0.002;
+      wait = wait.saturating_sub(1);
+      // Only while something is said.
+      if wait == 0 && loud > 0.012 {
+         piece = (rate * random.unit().mul_add(0.045, 0.035)) as usize;
+         speed = if random.unit() < 0.35 { 0.7 } else { 1.0 };
+         left = piece * (2 + (random.unit() * 3.0) as usize);
+         place = 0.0;
+         wait = (rate * random.unit().mul_add(2.6, 1.4)) as usize;
+      }
+      x
+   })
+}
+
 /// The voice's pitch, and what it goes through after the worklet.
 fn voice(rate: f32, choice: &Choice, noise: &mut Noise) -> (f32, Vec<Node>) {
    let share = |percent: f32| percent.clamp(0.0, 100.0) / 100.0;
@@ -510,6 +574,20 @@ fn voice(rate: f32, choice: &Choice, noise: &mut Noise) -> (f32, Vec<Node>) {
          filter(rate, Kind::High, 220.0, 0.7, 0.0),
          filter(rate, Kind::HighShelf, 3000.0, 0.7, 5.0),
       ]),
+      // After Cyn of Murder Drones: a small girl's voice out of a machine.
+      "cyn" => {
+         let mut comb = Delay::new(rate, 0.05, 0.4);
+         (1.24, vec![
+            filter(rate, Kind::High, 190.0, 0.7, 0.0),
+            glitch(rate, noise),
+            machine(rate, 262.0, 0.5, noise),
+            Box::new(move |x| x + comb.run(x, 0.0043 * rate) * 0.35),
+            filter(rate, Kind::Peak, 2700.0, 1.0, 4.0),
+            filter(rate, Kind::HighShelf, 6500.0, 0.7, -4.0),
+            shaper(0.02),
+            level(0.9),
+         ])
+      },
       "custom" => {
          let mut nodes = Vec::new();
          let (grit, robot) = (share(choice.custom_grit), share(choice.custom_robot));
@@ -625,9 +703,9 @@ mod tests {
    use super::*;
 
    const RATE: u32 = 48_000;
-   const VOICES: [&str; 15] = [
+   const VOICES: [&str; 16] = [
       "normal", "chipmunk", "demon", "robot", "radio", "phone", "alien", "underwater", "cave", "ghost",
-      "megaphone", "loud", "squid", "reverse", "custom",
+      "megaphone", "loud", "squid", "reverse", "cyn", "custom",
    ];
 
    fn tone(frequency: f32, seconds: f32) -> Vec<f32> {

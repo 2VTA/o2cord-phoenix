@@ -103,6 +103,8 @@ pub mod video;
 #[cfg(desktop_locators)]
 pub mod views;
 #[cfg(desktop_locators)]
+pub mod name_colors;
+#[cfg(desktop_locators)]
 pub mod voice_flags;
 #[cfg(desktop_locators)]
 pub mod window_controls;
@@ -1136,6 +1138,24 @@ pub const LOCATORS: &[Locator] = &[
             let panel = nameplate::account_opacity(ix)?;
             nameplate::opacity(ix).map(|found| format!("{found:x?}, account panel {panel:x?}"))
          }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "name colors",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa == crate::index::Isa::Aarch64 {
+            return Ok("arm64 not supported yet".to_owned());
+         }
+         let show = |found: Found<String>| found.unwrap_or_else(|err| format!("({err})"));
+         Ok(format!(
+            "voice {}, header {}, mentions {}, lists {}",
+            show(name_colors::voice(ix).map(|found| format!("{found:x?}"))),
+            show(name_colors::header(ix).map(|found| format!("{found:x?}"))),
+            show(name_colors::mention_style(ix).map(|found| format!("{found:x}"))),
+            show(name_colors::lists(ix).map(|found| format!("{found:x?}")))
+         ))
       },
    },
    #[cfg(desktop_locators)]

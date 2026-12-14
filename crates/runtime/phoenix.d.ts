@@ -1077,6 +1077,9 @@ declare namespace Phoenix {
     tileBackground(user: string, url: string, server?: string): void;
     /// The server that is open, "0" in direct messages. It follows within a moment of a switch.
     openServer(): string;
+    /// What the developer tries on this PC, from the debug o2 window: `badge`, `nameplate` or
+    /// `background`. The plugin is loaded again when it changes. o2cord only.
+    tried(kind: string): { user: string; name: string; image: string }[];
     /// Draws every nameplate at least this opaque, 0 to 1, where Discord draws them at 0.4 to 0.6
     /// until they are pointed at. 0 leaves it to Discord. o2cord only.
     nameplateOpacity(opacity: number): void;
@@ -1631,6 +1634,10 @@ declare namespace Phoenix {
     /// dialog: `view` is all there is in it, and Discord can be used under it. `frame` puts
     /// o2cord's Terminal frame around it with that text.
     box?: { width: number; height: number; top?: number; color?: number; frame?: string };
+    /// o2cord: nothing but this picture, as large as fits in the middle of Discord, instead of a
+    /// dialog. `width` and `height` are its shape. A right press opens `menu`, `[id, label]` each,
+    /// which go to `onEvent`, and a left one is `"picture"`.
+    picture?: { url: string; width: number; height: number; menu: [string, string][] };
     title: string;
     /// o2cord: drawn over the title line, left of the X (start `title` with spaces to make room).
     header?: WindowNode;
@@ -1717,6 +1724,10 @@ declare namespace Phoenix {
     /// In the bar at the top of the window, left of Inbox: `icon` as SVG source, with `label` as
     /// its tooltip. Without `onPress` it opens the plugin's own page. o2cord only.
     addTitleButton?(options: Omit<ButtonOptions, "onPress"> & { onPress?(): void }): ButtonRemover;
+    /// o2cord: beside the search bar of the GIF picker, which a press closes first. Desktop only.
+    addGifButton?(options: ButtonOptions): ButtonRemover;
+    /// o2cord: a row in the menu a right click on a GIF in the GIF picker opens. Desktop only.
+    addGifAction?(options: { label: string; icon?: Icon; onPress(gif: { url: string; src?: string; width: number; height: number }): void }): Remover;
     /// A line under each message's content, or after its timestamp with `placement: "header"`.
     /// It runs once per message and place, and the result is kept until `update`.
     addMessageAccessory(options: {
@@ -1886,6 +1897,9 @@ declare namespace Phoenix {
     /// which works wherever the picture of a person, banner or window is, or `null` when nothing
     /// was picked.
     choosePicture?(title?: string): Promise<string | null>;
+    /// o2cord: asks where on this PC to save a picture, base64, named `name` unless told otherwise.
+    /// Resolves to whether it was saved. Windows only.
+    savePicture?(data: string, name: string): Promise<boolean>;
     /// o2cord: makes Discord send your voice state (gateway op 4) again, by switching mute and back,
     /// or deafen when you are `deafened`. Windows only.
     resendVoice?(deafened: boolean): void;
@@ -1895,6 +1909,16 @@ declare namespace Phoenix {
      * your own buttons, whatever its servers were told. Both false to stop.
      */
     showVoice?(userId: string, muted: boolean, deafened: boolean): void;
+    /**
+     * Colors people's names with their role in these places and no others:
+     * `voice` channels, the role `headers` of the member list, `mentions` in
+     * messages, who reacted (`reactors`), and who voted (`polls`). The text of messages gets
+     * `messages` in a hundred of the color of its author's role.
+     */
+    nameColors?(places: ("voice" | "headers" | "mentions" | "reactors" | "polls")[], messages?: number): void;
+    /// The roles somebody has in a server, as the gateway tells them, for `nameColors`: Phoenix
+    /// keeps only some of a server's members.
+    memberRoles?(guildId: string, userId: string, roles: string[]): void;
     /// o2cord: a rarity tag of your own on the badge with this number, instead of "Mythic" and its
     /// like, or Discord's own again with `null`: a name, a color (`0xRRGGBB`) and the address of a
     /// picture, or a heart without one. Only numbers from 1900000000 on.
@@ -1919,6 +1943,8 @@ declare namespace Phoenix {
     plugins?(name?: string, on?: boolean): Promise<{ name: string; title: string; description?: string; on: boolean; restart: boolean }[]>;
     /// o2cord: asks for a sound file on this PC and resolves to its path, or `null`.
     chooseSound?(title?: string): Promise<string | null>;
+    /// o2cord: asks for a JSON file on this PC and resolves to what it says, or `null`. Windows only.
+    chooseText?(title?: string): Promise<string | null>;
     /// o2cord: keeps the picture in a `data:` address like `choosePicture` does.
     keepPicture?(data: string): string | null;
     /// o2cord: the picture behind an address from this PC, as a `data:` address.

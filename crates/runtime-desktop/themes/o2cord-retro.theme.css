@@ -1,0 +1,108 @@
+/**
+ * @name RetroTerminal
+ * @description Pick its colours with the settings button.
+ * @author o2cord
+ * @mode dark
+ * @param profile select Default_Amber|Monochrome_Green|Apple_II|Red_Phosphor|Deep_Blue|Neon_Cyan|Plasma|Commodore_64|IBM_VGA|Custom|Discord_colours Colour profile
+ * @param text color #ff8100 Custom: text colour
+ * @param background color #000000 Custom: background colour
+ * @param font select VT323|Consolas|Cascadia_Mono|Discord_Font Font
+ * @param brightness number 110 70..150 Brightness
+ * @param scanlines number 30 0..100 Scanlines
+ * @param grain number 10 0..100 Static noise
+ * @param curvature number 20 0..100 Screen curvature
+ * @param boot switch on Loading screen
+ * @param art select Letters|Picture Loading picture style
+ * @param flicker number 10 0..100 Flicker
+ * @param glowline switch off Rolling glow line (uses more GPU)
+ * @param unfocused switch on Pause moving effects when Discord is not in front
+ * @param discordbg switch off Keep Discord's own background
+ */
+:root {
+  --profile-Default_Amber--bg-primary: #000000;
+  --profile-Default_Amber--bg-secondary: #0a0500;
+  --profile-Default_Amber--bg-tertiary: #050300;
+  --profile-Default_Amber--bg-elevated: #170c00;
+  --profile-Default_Amber--channeltextarea-background: #120900;
+  --profile-Default_Amber--accent: #ff8100;
+  --profile-Default_Amber--text-normal: #ff8100;
+  --profile-Default_Amber--text-muted: #a65400;
+  --profile-Default_Amber--ui-border-color: #472400;
+  --profile-Monochrome_Green--bg-primary: #000000;
+  --profile-Monochrome_Green--bg-secondary: #000804;
+  --profile-Monochrome_Green--bg-tertiary: #000402;
+  --profile-Monochrome_Green--bg-elevated: #011209;
+  --profile-Monochrome_Green--channeltextarea-background: #010e07;
+  --profile-Monochrome_Green--accent: #0ccc68;
+  --profile-Monochrome_Green--text-normal: #0ccc68;
+  --profile-Monochrome_Green--text-muted: #088544;
+  --profile-Monochrome_Green--ui-border-color: #03391d;
+  --profile-Apple_II--bg-primary: #001100;
+  --profile-Apple_II--bg-secondary: #031b04;
+  --profile-Apple_II--bg-tertiary: #021602;
+  --profile-Apple_II--bg-elevated: #07260a;
+  --profile-Apple_II--channeltextarea-background: #052207;
+  --profile-Apple_II--accent: #4dff6b;
+  --profile-Apple_II--text-normal: #4dff6b;
+  --profile-Apple_II--text-muted: #32ac46;
+  --profile-Apple_II--ui-border-color: #16541e;
+  --profile-Red_Phosphor--bg-primary: #000000;
+  --profile-Red_Phosphor--bg-secondary: #0a0202;
+  --profile-Red_Phosphor--bg-tertiary: #050101;
+  --profile-Red_Phosphor--bg-elevated: #170504;
+  --profile-Red_Phosphor--channeltextarea-background: #120403;
+  --profile-Red_Phosphor--accent: #ff3b30;
+  --profile-Red_Phosphor--text-normal: #ff3b30;
+  --profile-Red_Phosphor--text-muted: #a6261f;
+  --profile-Red_Phosphor--ui-border-color: #47110d;
+  --profile-Deep_Blue--bg-primary: #000000;
+  --profile-Deep_Blue--bg-secondary: #05070a;
+  --profile-Deep_Blue--bg-tertiary: #030405;
+  --profile-Deep_Blue--bg-elevated: #0b1017;
+  --profile-Deep_Blue--channeltextarea-background: #090d12;
+  --profile-Deep_Blue--accent: #7fb4ff;
+  --profile-Deep_Blue--text-normal: #7fb4ff;
+  --profile-Deep_Blue--text-muted: #5375a6;
+  --profile-Deep_Blue--ui-border-color: #243247;
+  --profile-Neon_Cyan--bg-primary: #001018;
+  --profile-Neon_Cyan--bg-secondary: #031921;
+  --profile-Neon_Cyan--bg-tertiary: #02151d;
+  --profile-Neon_Cyan--bg-elevated: #07252d;
+  --profile-Neon_Cyan--channeltextarea-background: #062028;
+  --profile-Neon_Cyan--accent: #52f7ff;
+  --profile-Neon_Cyan--text-normal: #52f7ff;
+  --profile-Neon_Cyan--text-muted: #35a6ae;
+  --profile-Neon_Cyan--ui-border-color: #175159;
+  --profile-Plasma--bg-primary: #070014;
+  --profile-Plasma--bg-secondary: #11061c;
+  --profile-Plasma--bg-tertiary: #0c0318;
+  --profile-Plasma--bg-elevated: #1d0e25;
+  --profile-Plasma--channeltextarea-background: #180b22;
+  --profile-Plasma--accent: #ff9bd6;
+  --profile-Plasma--text-normal: #ff9bd6;
+  --profile-Plasma--text-muted: #a86592;
+  --profile-Plasma--ui-border-color: #4c2b4a;
+  --profile-Commodore_64--bg-primary: #3b3b8f;
+  --profile-Commodore_64--bg-secondary: #3f3f93;
+  --profile-Commodore_64--bg-tertiary: #3d3d91;
+  --profile-Commodore_64--bg-elevated: #454599;
+  --profile-Commodore_64--channeltextarea-background: #434397;
+  --profile-Commodore_64--accent: #a9a7ff;
+  --profile-Commodore_64--text-normal: #a9a7ff;
+  --profile-Commodore_64--text-muted: #8381d8;
+  --profile-Commodore_64--ui-border-color: #5a59ae;
+  --profile-IBM_VGA--bg-primary: #000000;
+  --profile-IBM_VGA--bg-secondary: #080808;
+  --profile-IBM_VGA--bg-tertiary: #040404;
+  --profile-IBM_VGA--bg-elevated: #111111;
+  --profile-IBM_VGA--channeltextarea-background: #0d0d0d;
+  --profile-IBM_VGA--accent: #c0c0c0;
+  --profile-IBM_VGA--text-normal: #c0c0c0;
+  --profile-IBM_VGA--text-muted: #7d7d7d;
+  --profile-IBM_VGA--ui-border-color: #363636;
+  --profile-Custom--bg-primary: var(--param-background);
+  --profile-Custom--channeltextarea-background: var(--param-background);
+  --profile-Custom--accent: var(--param-text);
+  --profile-Custom--text-normal: var(--param-text);
+  --profile-Custom--text-muted: var(--param-text);
+}

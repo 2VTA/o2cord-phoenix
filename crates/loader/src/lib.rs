@@ -118,6 +118,11 @@ fn desktop() {
    windows::name_timezone();
    #[cfg(target_os = "linux")]
    linux::name_timezone();
+   // o2cord: a Discord it could not run on is left alone, before any hook.
+   #[cfg(windows)]
+   if panic::catch_unwind(|| phoenix_runtime_desktop::o2hold::held_back(&home())).unwrap_or(false) {
+      return;
+   }
    let started = std::time::Instant::now();
    match panic::catch_unwind(AssertUnwindSafe(|| {
       phoenix_runtime_desktop::prepare(&home())

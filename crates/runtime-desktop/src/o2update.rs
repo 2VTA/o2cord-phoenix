@@ -31,7 +31,16 @@ use sha2::{
 };
 
 /// Raise with every public release, together with the release's `update.json`.
-pub const BUILD: u64 = 7;
+pub const BUILD: u64 = 8;
+
+/// What people call `build`: build 10 is 1.0, 11 is 1.1 and 20 is 2.0.
+pub fn named(build: u64) -> String {
+   if build < 10 {
+      format!("build {build}")
+   } else {
+      format!("{}.{}", build / 10, build % 10)
+   }
+}
 
 const RELEASE: &str = "https://github.com/2VTA/o2cord-phoenix/releases/latest/download/";
 /// The testers' release: a pre-release, so it is never the latest one.
@@ -308,6 +317,46 @@ pub fn install() {
             log::warn!("o2update: {why}");
             set(Status::Failed(why));
          },
+      }
+   });
+}
+
+/// While o2cord stands back from a Discord it can't run on (`o2hold`), this is
+/// all of it that runs: it waits for a newer build and puts it in place, so the
+/// next start has it.
+pub(crate) fn rescue(plugins: PathBuf) {
+   let direct = |name: &str| {
+      let answer = crate::fetch::send(&phoenix_runtime::fetch::Request {
+         url:              format!("{RELEASE}{name}"),
+         method:           "GET".to_owned(),
+         headers:          Vec::new(),
+         body:             None,
+         follow_redirects: true,
+      })
+      .map_err(|err| format!("{name}: {err}"))?;
+      if (200..300).contains(&answer.status) {
+         Ok(answer.body)
+      } else {
+         Err(format!("{name}: HTTP {}", answer.status))
+      }
+   };
+   let _ = std::thread::Builder::new().name("o2cord-rescue".to_owned()).spawn(move || {
+      loop {
+         let done = newer(&direct, BUILD).and_then(|found| {
+            let Some(release) = found else {
+               return Ok(false);
+            };
+            apply(&direct, &release, &loader_dir()?, &plugins).map(|()| true)
+         });
+         match done {
+            Ok(true) => {
+               crate::o2hold::tell("o2cord is updated. Quit Discord and open it again to get it back.");
+               return;
+            },
+            Ok(false) => {},
+            Err(why) => log::warn!("o2update: {why}"),
+         }
+         std::thread::sleep(std::time::Duration::from_secs(30 * 60));
       }
    });
 }

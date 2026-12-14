@@ -1,0 +1,43 @@
+/**
+ * @name VHS
+ * @description Pick its colours with the settings button.
+ * @author o2cord
+ * @mode dark
+ * @param grade select Home_tape|Night_tape|Blue_screen|Discord_colours Tape
+ * @param scanlines number 35 0..100 Scanlines
+ * @param grain number 30 0..100 Tape grain
+ * @param curvature number 40 0..100 Dark corners
+ * @param tracking switch on Tracking noise
+ * @param unfocused switch on Pause moving effects when Discord is not in front
+ * @param background number 40 0..100 Background picture strength
+ * @param panels number 34 10..90 Panel solidity over the picture
+ */
+:root {
+  --grade-Home_tape--bg-primary: #342d37;
+  --grade-Home_tape--bg-secondary: #2d262f;
+  --grade-Home_tape--bg-tertiary: #27202b;
+  --grade-Home_tape--bg-elevated: #3d363f;
+  --grade-Home_tape--channeltextarea-background: #3b353e;
+  --grade-Home_tape--accent: #7574ac;
+  --grade-Home_tape--text-normal: #e3ded8;
+  --grade-Home_tape--text-muted: #a19b9d;
+  --grade-Home_tape--ui-border-color: #463f48;
+  --grade-Night_tape--bg-primary: #282839;
+  --grade-Night_tape--bg-secondary: #202131;
+  --grade-Night_tape--bg-tertiary: #1a1c2c;
+  --grade-Night_tape--bg-elevated: #313142;
+  --grade-Night_tape--channeltextarea-background: #303040;
+  --grade-Night_tape--accent: #6e6cad;
+  --grade-Night_tape--text-normal: #e1d2df;
+  --grade-Night_tape--text-muted: #9b92a2;
+  --grade-Night_tape--ui-border-color: #3b394a;
+  --grade-Blue_screen--bg-primary: #21309b;
+  --grade-Blue_screen--bg-secondary: #1a2997;
+  --grade-Blue_screen--bg-tertiary: #142494;
+  --grade-Blue_screen--bg-elevated: #2b399f;
+  --grade-Blue_screen--channeltextarea-background: #2a389e;
+  --grade-Blue_screen--accent: #6c77c8;
+  --grade-Blue_screen--text-normal: #d9ddf1;
+  --grade-Blue_screen--text-muted: #949bd1;
+  --grade-Blue_screen--ui-border-color: #3442a4;
+}

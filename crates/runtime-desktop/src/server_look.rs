@@ -314,6 +314,62 @@ pub fn ask_for(title: &str, filter: &str) -> Option<PathBuf> {
    Some(std::ffi::OsString::from_wide(&file[..end]).into())
 }
 
+/// Asks where to save a file that is called `name` unless told otherwise.
+#[cfg(windows)]
+pub fn ask_where(name: &str) -> Option<PathBuf> {
+   use std::os::windows::ffi::OsStringExt as _;
+
+   use windows::{
+      Win32::UI::{
+         Controls::Dialogs::{
+            GetSaveFileNameW,
+            OFN_EXPLORER,
+            OFN_NOCHANGEDIR,
+            OFN_OVERWRITEPROMPT,
+            OFN_PATHMUSTEXIST,
+            OPENFILENAMEW,
+         },
+         WindowsAndMessaging::GetForegroundWindow,
+      },
+      core::{
+         PCWSTR,
+         PWSTR,
+      },
+   };
+
+   // What Windows takes in no file name.
+   let name = name
+      .chars()
+      .map(|letter| if letter.is_control() || r#"\/:*?"<>|"#.contains(letter) { '_' } else { letter })
+      .take(120)
+      .collect::<String>();
+   let kind = name.rsplit_once('.').map_or("", |(_, kind)| kind);
+   let sort = if kind == "json" { "file" } else { "picture" };
+   let filter = format!("{} {sort}\0*.{kind}\0All files\0*.*\0\0", kind.to_uppercase())
+      .encode_utf16()
+      .collect::<Vec<_>>();
+   let extension = kind.encode_utf16().chain([0]).collect::<Vec<_>>();
+   let mut file = name.encode_utf16().collect::<Vec<_>>();
+   file.resize(1024, 0);
+   let mut asked = OPENFILENAMEW {
+      lStructSize: u32::try_from(size_of::<OPENFILENAMEW>()).ok()?,
+      // SAFETY: takes nothing.
+      hwndOwner: unsafe { GetForegroundWindow() },
+      lpstrFilter: PCWSTR(filter.as_ptr()),
+      lpstrFile: PWSTR(file.as_mut_ptr()),
+      nMaxFile: u32::try_from(file.len()).ok()?,
+      lpstrDefExt: PCWSTR(extension.as_ptr()),
+      Flags: OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR,
+      ..Default::default()
+   };
+   // SAFETY: every pointer in it outlives the call.
+   if !unsafe { GetSaveFileNameW(&raw mut asked) }.as_bool() {
+      return None;
+   }
+   let end = file.iter().position(|&unit| unit == 0)?;
+   Some(std::ffi::OsString::from_wide(&file[..end]).into())
+}
+
 /// The surfaces to see through and how opaque each stays, 0 to 1, while there is
 /// a picture.
 pub fn tints() -> Option<impl Iterator<Item = (&'static str, f32)>> {
@@ -323,9 +379,13 @@ pub fn tints() -> Option<impl Iterator<Item = (&'static str, f32)>> {
       .is_some();
    let strength = f32::from_bits(STRENGTH.load(Ordering::Relaxed));
    // Over the theme's picture every panel stays as solid as its setting says.
+   let ink = if server { None } else { crate::o2ink::tints() };
    let tape = if server { None } else { crate::o2crt::tape().map(|tape| tape.solid) };
-   (server || tape.is_some()).then(|| {
+   (server || tape.is_some() || ink.is_some()).then(|| {
       SURFACES.iter().map(move |&(name, clear)| {
+         if let Some(&(_, opaque)) = ink.iter().flatten().find(|(inked, _)| *inked == name) {
+            return (name, opaque);
+         }
          let opaque = match tape {
             Some(_) if name == "app-frame-background" => 0.0,
             Some(solid) => solid,
@@ -352,8 +412,13 @@ unsafe extern "C" fn detour(
       .clone();
    let crt = panic::catch_unwind(crate::o2crt::wanted).unwrap_or(false);
    let tape = crate::o2crt::tape();
+   let _ = panic::catch_unwind(|| {
+      crate::o2ink::follow();
+      crate::o2lean::follow();
+   });
+   let ink = crate::o2ink::look().is_some();
    let tray = crate::composer::buttons::tray_open();
-   if (shown.is_some() || crt || tray)
+   if (shown.is_some() || crt || ink || tray)
       && !out.is_null()
       && cx != 0
    {
@@ -369,6 +434,8 @@ unsafe extern "C" fn detour(
                   let _ = behind(out, picture, DARK);
                } else if let Some(tape) = &tape {
                   let _ = behind(out, &tape.url, [0.0, 0.0, 0.0, tape.dim]);
+               } else if ink {
+                  let _ = crate::o2ink::behind(out);
                }
                // Under the screen effects, as in o2cord.
                if tray {

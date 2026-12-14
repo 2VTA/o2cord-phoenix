@@ -54,8 +54,8 @@ pub mod hosted;
 mod markup;
 mod page;
 mod plugin_page;
-mod plugins;
-mod themes;
+pub mod plugins;
+pub mod themes;
 
 use crate::sret_wrap;
 
@@ -507,7 +507,7 @@ impl Default for UiState {
 static UI_STATE: LazyLock<Mutex<UiState>> = LazyLock::new(|| Mutex::new(UiState::default()));
 
 /// Turns every plugin this platform can run on or off.
-fn set_all_plugins(on: bool) {
+pub fn set_all_plugins(on: bool) {
    for plugin in phoenix_runtime::plugins() {
       if plugin.state.supported() && plugin.state.is_on() != on {
          phoenix_runtime::set_enabled(&plugin.name, on);
@@ -531,7 +531,6 @@ enum Action {
    SetPrerelease,
    ChannelStep(ChannelStep),
    ReloadAll,
-   SetAllPlugins(bool),
    OpenDevTools,
    JoinServer,
    CheckUpdates,
@@ -546,8 +545,6 @@ enum Action {
    RefreshCatalog,
    TogglePlugin(String),
    EditPluginCode(String),
-   OpenInstallUrl,
-   InstallFromFile,
    UninstallPlugin(String),
    InstallCatalog(String),
    /// A plugin a repository lists: the repository's index URL and the name.
@@ -555,13 +552,8 @@ enum Action {
    AddRepository,
    RemoveRepository(String),
    ToggleTheme(String),
-   ImportThemeFile,
-   ImportThemeUrl,
-   DeleteTheme(String),
    /// Opens a theme's `@param` settings.
    ThemeSettings(String),
-   OpenThemesFolder,
-   OpenPluginsFolder,
    /// A native `Select`'s options, picked by index.
    Choose(Vec<Self>),
 }
@@ -732,7 +724,6 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          },
          Action::OpenPlugin(name) => plugin_page::open(&name, window, app),
          Action::ReloadAll => phoenix_runtime::reload_all(),
-         Action::SetAllPlugins(on) => set_all_plugins(on),
          Action::OpenDevTools => phoenix_ui_desktop::open_devtools(),
          Action::JoinServer => {
             if let Err(err) = phoenix_ui_desktop::open_url(general::SERVER_INVITE) {
@@ -775,38 +766,12 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
             };
             crate::modal::open_code_editor(name, source);
          },
-         Action::OpenInstallUrl => {
-            crate::modal::open_install_url();
-         },
-         Action::InstallFromFile => {
-            std::thread::spawn(|| {
-               let Some((file_name, bytes)) = phoenix_ui_desktop::pick_plugin_file() else {
-                  return;
-               };
-               match phoenix_runtime::install_file(&file_name, bytes) {
-                  Ok(installed) => {
-                     log::info!("sunbird settings: {installed} from {file_name}");
-                     phoenix_ui_desktop::toast(&installed.to_string());
-                     crate::settings::refresh();
-                  },
-                  Err(err) => {
-                     log::warn!("sunbird settings: install file {file_name}: {err}");
-                     phoenix_ui_desktop::toast(&format!("Install failed: {err}"));
-                  },
-               }
-            });
-         },
          Action::UninstallPlugin(name) => {
             if let Err(err) = phoenix_runtime::uninstall(&name) {
                log::warn!("sunbird settings: uninstall {name}: {err}");
             }
          },
-         Action::ImportThemeFile => themes::import_file(),
-         Action::ImportThemeUrl => themes::import_url(),
-         Action::DeleteTheme(file) => themes::delete(file),
          Action::ThemeSettings(file) => themes::open_settings(file),
-         Action::OpenThemesFolder => themes::open_folder(),
-         Action::OpenPluginsFolder => plugins::open_folder(),
          Action::InstallCatalog(name) => {
             std::thread::spawn(move || announce_install(&name, update::install_listed(&name)));
          },
@@ -2492,6 +2457,22 @@ pub fn clipped_layer() -> Option<RawDiv> {
       s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
    });
    Some(layer)
+}
+
+/// o2cord: the box `left`, `top`, `width` and `height` say of the one it goes
+/// in, in `color`, which cuts off what reaches past it.
+pub fn window_part([left, top, width, height]: [f32; 4], color: Option<[f32; 4]>) -> Option<RawDiv> {
+   let mut part = placed(left, top)?;
+   style_div(&mut part, |s| {
+      s.length(s.at.size[0], gpui_px(width));
+      s.length(s.at.size[1], gpui_px(height));
+      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
+      s.set(s.at.overflow_y, OVERFLOW_HIDDEN);
+      if let Some(color) = color {
+         s.solid_background(color);
+      }
+   });
+   Some(part)
 }
 
 /// o2cord: a box `left` and `top` pixels into the one it goes in.

@@ -115,7 +115,7 @@ fn looked_up(name: &str) -> bool {
 }
 
 #[cfg(windows)]
-mod dns {
+pub mod dns {
    use std::{
       ffi::{
          CStr,
@@ -187,7 +187,7 @@ mod dns {
    }
 
    /// The import table slot of the executable for `function` of `library`.
-   fn import_slot(library: &str, function: &str) -> Option<usize> {
+   pub fn import_slot(library: &str, function: &str) -> Option<usize> {
       // SAFETY: the executable stays mapped, and its headers were checked by
       // Windows when it was loaded.
       unsafe {

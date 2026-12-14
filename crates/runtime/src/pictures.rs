@@ -11,6 +11,7 @@ use std::{
       LazyLock,
       RwLock,
       atomic::{
+         AtomicBool,
          AtomicU32,
          AtomicU64,
          Ordering,
@@ -81,6 +82,29 @@ pub fn set_server(server: u64) -> u64 {
 #[must_use]
 pub fn server() -> u64 {
    SERVER.load(Ordering::Relaxed)
+}
+
+/// Whether the friends are shown, and no channel.
+static FRIENDS: AtomicBool = AtomicBool::new(false);
+
+static CHANNEL: AtomicU64 = AtomicU64::new(0);
+
+/// The channel that is open, 0 for none.
+pub fn channel() -> u64 {
+   CHANNEL.load(Ordering::Relaxed)
+}
+
+pub fn set_channel(channel: u64) {
+   CHANNEL.store(channel, Ordering::Relaxed);
+}
+
+pub fn set_friends(shown: bool) {
+   FRIENDS.store(shown, Ordering::Relaxed);
+}
+
+#[must_use]
+pub fn friends() -> bool {
+   FRIENDS.load(Ordering::Relaxed)
 }
 
 /// Pictures behind somebody's tile in a call, by who and the server it is for,

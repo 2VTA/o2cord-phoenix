@@ -11,6 +11,7 @@ use phoenix_themes::{
 const THEMES: &[(&str, &str)] = &[
    ("o2cord-retro.theme.css", include_str!("../themes/o2cord-retro.theme.css")),
    ("o2cord-vhs.theme.css", include_str!("../themes/o2cord-vhs.theme.css")),
+   ("o2cord-lite.theme.css", include_str!("../themes/o2cord-lite.theme.css")),
 ];
 
 /// Build 2 had a file per colour set: its name's end, the theme that holds it

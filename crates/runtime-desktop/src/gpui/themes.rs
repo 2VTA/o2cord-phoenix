@@ -56,8 +56,6 @@ use serde_json::Value;
 
 use super::{
    Action,
-   BtnSize,
-   BtnVariant,
    Builder,
    RawDiv,
    plugins::{
@@ -103,11 +101,12 @@ fn report(result: Result<String, String>) {
    };
    *NOTICE.lock().unwrap_or_else(PoisonError::into_inner) = Some(notice);
    crate::settings::refresh();
+   crate::o2debug::refresh();
 }
 
 /// Turns `file` on, replacing the theme showing, or off, back to Discord's
 /// own colors. Applying writes `themes.json`, so it runs off the UI thread.
-pub(super) fn toggle(file: String, on: bool) {
+pub fn toggle(file: String, on: bool) {
    std::thread::spawn(move || {
       let result = if on {
          looks::apply_file(Owner::Settings, &file).map(|()| format!("Theme {file} on"))
@@ -121,7 +120,7 @@ pub(super) fn toggle(file: String, on: bool) {
    });
 }
 
-pub(super) fn delete(file: String) {
+pub fn delete(file: String) {
    std::thread::spawn(move || {
       if looks::active_file().as_deref() == Some(file.as_str()) {
          looks::clear_theme();
@@ -186,7 +185,7 @@ fn save(name: &str, bytes: &[u8]) -> Result<String, String> {
    Ok(format!("{verb} {}", theme.file))
 }
 
-pub(super) fn import_file() {
+pub fn import_file() {
    std::thread::spawn(|| {
       let Some(path) = phoenix_ui_desktop::pick_path(&phoenix_ui_desktop::Pick::THEME) else {
          return;
@@ -209,13 +208,10 @@ pub(super) fn import_file() {
    });
 }
 
-/// Asks for a link and imports the theme it serves, over HTTPS only and
-/// without Discord's session.
-pub(super) fn import_url() {
-   crate::modal::open_prompt(crate::modal::Prompt {
-      title:     "Theme link (https://.../name.theme.css)".to_owned(),
-      on_submit: Arc::new(|url| report(download(&url))),
-   });
+/// Imports the theme `url` serves, over HTTPS only and without Discord's
+/// session.
+pub fn import_url(url: &str) {
+   report(download(url));
 }
 
 fn download(url: &str) -> Result<String, String> {
@@ -237,7 +233,7 @@ fn download(url: &str) -> Result<String, String> {
    save(url, &response.body)
 }
 
-pub(super) fn open_folder() {
+pub fn open_folder() {
    let dir = looks::themes_dir();
    std::thread::spawn(move || gpui_theme::open_dir(&dir));
 }
@@ -582,6 +578,9 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
    if settings.file == "o2cord-vhs.theme.css" {
       root.children.push(background_controls());
    }
+   if settings.file == crate::o2ink::FILE {
+      root.children.push(ink_controls());
+   }
    let tree = settings.tree;
    let on_event: Arc<dyn Fn(PageEvent) + Send + Sync> =
       Arc::new(move |event| change(tree, Some(event)));
@@ -715,6 +714,73 @@ fn background_controls() -> PageNode {
    }
    column.children.push(row);
    column
+}
+
+/// o2cord: node keys of SplatInk's pictures, two for each place.
+const INK: u32 = 1100;
+
+/// o2cord: the pictures SplatInk puts in each place.
+fn ink_controls() -> PageNode {
+   let mut column = node(1050, PageKind::Column {
+      gap:   Space::Sm,
+      align: Align::Stretch,
+   });
+   for (index, (place, label)) in (0..).zip(crate::o2ink::PLACES) {
+      let mut row = node(1060 + index, PageKind::Row {
+         gap:   Space::Sm,
+         align: Align::Center,
+         wrap:  true,
+      });
+      let count = crate::o2ink::count(place);
+      row.children.push(button(INK + index * 2, "Add a picture"));
+      if count > 0 {
+         row.children.push(button(INK + index * 2 + 1, "Remove"));
+      }
+      let has = match count {
+         0 => "none".to_owned(),
+         1 => "1 picture".to_owned(),
+         count => format!("{count} pictures, taking turns"),
+      };
+      column.children.push(node(1070 + index, PageKind::Text {
+         text:  format!("{label}: {has}"),
+         style: TextStyle::Label,
+         color: None,
+      }));
+      column.children.push(row);
+   }
+   column.children.push(button(INK_PREVIEW, "Preview the loading screen"));
+   column
+}
+
+const INK_PREVIEW: u32 = 1190;
+
+fn ink_pressed(tree: u64, key: u32) {
+   if key == INK_PREVIEW {
+      if let Err(why) = crate::o2ink::preview() {
+         report(Err(why.to_owned()));
+      }
+      return;
+   }
+   let Some((place, label)) = crate::o2ink::PLACES.get(((key - INK) / 2) as usize) else {
+      return;
+   };
+   if (key - INK) % 2 == 1 {
+      crate::o2ink::clear(place);
+      return redraw(tree);
+   }
+   std::thread::spawn(move || {
+      #[cfg(windows)]
+      let picked = crate::server_look::ask_for(label, "Pictures\0*.png;*.jpg;*.jpeg;*.webp\0\0");
+      #[cfg(not(windows))]
+      let picked: Option<std::path::PathBuf> = None;
+      let Some(picked) = picked else {
+         return;
+      };
+      if let Err(err) = crate::o2ink::add(place, &picked) {
+         report(Err(format!("{label}: {err}")));
+      }
+      redraw(tree);
+   });
 }
 
 /// o2cord: what the loading screen shows now, small.
@@ -895,6 +961,7 @@ fn boot_art(tree: u64, event: &PageEvent) -> bool {
          });
       },
       PageEvent::Pressed(PAINT_ART) => open_paint(),
+      &PageEvent::Pressed(key @ INK..=INK_PREVIEW) => ink_pressed(tree, key),
       PageEvent::Pressed(REMOVE_BACK) => {
          crate::o2crt::forget_background();
          redraw(tree);
@@ -1077,11 +1144,7 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
          b,
          "Themes",
          cards,
-         if crate::o2dev::shows_tools() {
-            "Import a .theme.css file or link, or put one in the themes folder."
-         } else {
-            "o2cord's themes are added with updates."
-         },
+         "o2cord's themes are added with updates.",
       ),
    )
 }
@@ -1098,34 +1161,6 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
    ) {
       row = b.push_div(row, about);
    }
-   let mut actions = b.h_row(6.0, false);
-   // o2cord: adding files is the developer's; others pick among o2cord's.
-   for (id, label, variant, action) in if crate::o2dev::shows_tools() { &[
-      (
-         "sunbird-theme-import-file",
-         "+ File",
-         BtnVariant::Primary,
-         Action::ImportThemeFile,
-      ),
-      (
-         "sunbird-theme-import-url",
-         "+ URL",
-         BtnVariant::Secondary,
-         Action::ImportThemeUrl,
-      ),
-      (
-         "sunbird-theme-folder",
-         "Open Folder",
-         BtnVariant::Secondary,
-         Action::OpenThemesFolder,
-      ),
-   ][..]
-   } else {
-      &[]
-   } {
-      actions = b.push_button(actions, id, label, *variant, BtnSize::Small, action.clone());
-   }
-   row = b.push_div(row, actions);
    bar = b.push_div(bar, row);
 
    let notice = NOTICE
@@ -1177,16 +1212,6 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
       )
    {
       controls = b.push_div(controls, gear);
-   }
-   if crate::o2dev::shows_tools() {
-      controls = b.push_button(
-         controls,
-         &format!("sunbird-theme-delete-{}", theme.file),
-         "Delete",
-         BtnVariant::Critical,
-         BtnSize::Small,
-         Action::DeleteTheme(theme.file.clone()),
-      );
    }
    if supported {
       controls = b.push_div(

@@ -57,6 +57,8 @@ pub struct ThemeFile {
 pub fn list(dir: &Path) -> Vec<ThemeFile> {
    phoenix_themes::list_themes(dir)
       .into_iter()
+      // SplatInk is for two accounts only.
+      .filter(|entry| entry.file != crate::o2ink::FILE || crate::o2ink::allowed())
       .map(|entry| {
          ThemeFile {
             file:        entry.file,

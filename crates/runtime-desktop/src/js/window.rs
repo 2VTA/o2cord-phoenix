@@ -127,8 +127,13 @@ fn align(node: &Json, or: Align) -> Align {
 }
 
 fn entries(node: &Json) -> Vec<SelectEntry> {
+   entries_of(node, "options")
+}
+
+/// `[id, label]` pairs.
+fn entries_of(node: &Json, key: &str) -> Vec<SelectEntry> {
    node
-      .get("options")
+      .get(key)
       .and_then(Json::as_array)
       .into_iter()
       .flatten()
@@ -340,6 +345,25 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
          color:  whole(place, "color").unwrap_or(0x1E_1F22),
          frame:  place.get("frame").and_then(Json::as_str).map(str::to_owned),
       });
+   }
+   if let Some(picture) = options.get("picture") {
+      let press = |name: &str, names: &mut Names| -> crate::modal::OnPress {
+         let key = names.key(name);
+         Arc::new(move || report(id, &PageEvent::Pressed(key)))
+      };
+      let menu = entries_of(picture, "menu")
+         .into_iter()
+         .map(|entry| (entry.label, press(&entry.value, names)))
+         .collect();
+      let url = text(picture, "url");
+      if url.starts_with("https://") {
+         sections.push(ModalSection::Lightbox {
+            url,
+            shape: (whole(picture, "width").unwrap_or(1), whole(picture, "height").unwrap_or(1)),
+            menu,
+            on_press: press("picture", names),
+         });
+      }
    }
    let buttons = options
       .get("footer")
@@ -561,6 +585,26 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
       )?;
    }
    #[cfg(windows)]
+   {
+      let owner = plugin.to_owned();
+      ui.set(
+         "savePicture",
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>, data: String, name: String| {
+            in_background(&ctx, &owner, move || {
+               Settlement::Bool(from_base64(&data).ok_or_else(|| "not base64".to_owned()).and_then(
+                  |bytes| {
+                     crate::server_look::ask_where(&name).map_or(Ok(false), |file| {
+                        std::fs::write(file, bytes)
+                           .map(|()| true)
+                           .map_err(|err| err.to_string())
+                     })
+                  },
+               ))
+            })
+         })?,
+      )?;
+   }
+   #[cfg(windows)]
    ui.set(
       "resendVoice",
       Function::new(ctx.clone(), |deafened: bool| crate::gpui_shortcuts::resend_voice(deafened))?,
@@ -569,6 +613,33 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
       "showVoice",
       Function::new(ctx.clone(), |user: String, muted: bool, deafened: bool| {
          crate::voice_flags::show(user.parse().unwrap_or(0), muted, deafened)
+      })?,
+   )?;
+   ui.set(
+      "nameColors",
+      Function::new(ctx.clone(), |places: Vec<String>, messages: Opt<f64>| {
+         use crate::name_colors as colors;
+         let places = places.iter().fold(0, |on, place| {
+            on | match place.as_str() {
+               "voice" => colors::VOICE,
+               "headers" => colors::HEADERS,
+               "mentions" => colors::MENTIONS,
+               "reactors" => colors::REACTORS,
+               "polls" => colors::POLLS,
+               _ => 0,
+            }
+         });
+         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped")]
+         colors::set(places, messages.0.unwrap_or(0.0).clamp(0.0, 100.0) as u8);
+      })?,
+   )?;
+   ui.set(
+      "memberRoles",
+      Function::new(ctx.clone(), |guild: String, user: String, roles: Vec<String>| {
+         if let (Ok(guild), Ok(user)) = (guild.parse(), user.parse()) {
+            let roles = roles.iter().filter_map(|role| role.parse().ok()).collect();
+            crate::name_colors::member(guild, user, roles);
+         }
       })?,
    )?;
    ui.set(
@@ -651,6 +722,27 @@ pub fn bind<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rquickjs::Re
                volume.0.unwrap_or(0.5),
                repeat.0.unwrap_or(true),
             )
+         })?,
+      )?;
+      let owner = plugin.to_owned();
+      ui.set(
+         "chooseText",
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>, title: Opt<String>| {
+            let title = title.0.unwrap_or_else(|| "Choose a file".to_owned());
+            in_background(&ctx, &owner, move || {
+               const MOST: u64 = 20 << 20;
+               let Some(file) = crate::server_look::ask_for(&title, "JSON\0*.json;*.txt\0\0") else {
+                  return Settlement::Json(Ok(None));
+               };
+               let text = match std::fs::metadata(&file) {
+                  Ok(about) if about.len() > MOST => Err("the file is too large".to_owned()),
+                  _ => std::fs::read_to_string(&file).map_err(|err| err.to_string()),
+               };
+               match text {
+                  Ok(text) => Settlement::Json(Ok(Some(Json::from(text).to_string()))),
+                  Err(err) => Settlement::Bool(Err(err)),
+               }
+            })
          })?,
       )?;
       let owner = plugin.to_owned();

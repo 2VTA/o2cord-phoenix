@@ -48,8 +48,9 @@ pub(super) fn o2_updates_card(b: &Builder) -> RawDiv {
    use crate::o2update::{
       BUILD,
       Status,
+      named,
    };
-   let now = format!("This is build {BUILD}.");
+   let now = format!("This is {}{}.", if BUILD < 10 { "" } else { "o2cord " }, named(BUILD));
    let (title, button, variant, action) = match crate::o2update::status() {
       Status::Idle => (now, "Check for updates", BtnVariant::Primary, Action::O2CheckUpdate),
       Status::Checking => {
@@ -60,7 +61,7 @@ pub(super) fn o2_updates_card(b: &Builder) -> RawDiv {
       },
       Status::Available(release) => {
          (
-            format!("Build {} is out. {}", release.build, release.notes),
+            format!("o2cord {} is out. {}", named(release.build), release.notes),
             "Update now",
             BtnVariant::Primary,
             Action::O2InstallUpdate,
@@ -71,7 +72,7 @@ pub(super) fn o2_updates_card(b: &Builder) -> RawDiv {
       },
       Status::Ready(build) => {
          (
-            format!("Build {build} is installed. Restart to use it."),
+            format!("o2cord {} is installed. Restart to use it.", named(build)),
             "Restart Discord",
             BtnVariant::Primary,
             Action::O2Restart,
@@ -138,20 +139,6 @@ fn developer_card(b: &Builder) -> RawDiv {
          Action::RestartWithoutPlugins,
       )
    };
-   // o2cord: only the developer has anything behind this switch.
-   if crate::o2dev::is_dev() {
-      dev_card = b.push_div(
-         dev_card,
-         b.switch_row(
-            "o2cord-debug-tools",
-            "Debug",
-            Some("Shows the buttons that add and delete themes and plugins."),
-            crate::config::load().debug_tools,
-            Action::SetStartupSetting(|config, on| config.debug_tools = on),
-         ),
-      );
-      dev_card = b.push_div(dev_card, b.divider());
-   }
    dev_card = b.push_div(
       dev_card,
       b.action_row(

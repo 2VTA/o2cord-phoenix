@@ -1,0 +1,23 @@
+/**
+ * @name SplatInk
+ * @description Squid Sisters ink: colours, splats, the two behind the chat and the heads.
+ * @author o2cord
+ * @mode dark
+ * @param ink select Pink_and_lime|Orange_and_blue|Purple_and_yellow|Turquoise_and_red|Discord_colours Ink colours
+ * @param strength number 75 0..100 How far Discord's greys go into the night colour
+ * @param characters switch on The two characters behind the chat
+ * @param place select Side_by_side|One_on_each_side Where they stand
+ * @param size number 55 20..80 Their height (part of the chat's)
+ * @param visibility number 45 10..100 How clearly they show behind the messages
+ * @param minutes number 5 1..30 Minutes before the next picture, with several
+ * @param heads switch on Heads in the server list and the member list
+ * @param head number 100 40..180 Size of the head in the member list
+ * @param together switch on The two together behind the friends list
+ * @param splats switch on Ink splats in the panels
+ * @param click switch off Splash of ink where you click (heavier)
+ * @param send switch off Burst of ink when you send a message (heavier)
+ * @param loading switch off Characters on the loading screen
+ * @param logo switch off Spinning ink logo on the loading screen
+ */
+:root {
+}

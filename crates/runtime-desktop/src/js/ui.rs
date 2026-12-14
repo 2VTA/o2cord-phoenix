@@ -832,6 +832,12 @@ fn build_message_context<'js>(
    channel_id: u64,
    include_message: bool,
 ) -> rquickjs::Result<Object<'js>> {
+   // o2cord: a press that is on no message is in the channel that is open.
+   let channel_id = if message_id == 0 && channel_id == 0 {
+      phoenix_runtime::pictures::channel()
+   } else {
+      channel_id
+   };
    let arg = Object::new(ctx.clone())?;
    let id_str = message_id.to_string();
    arg.set("messageId", id_str.as_str())?;
@@ -2158,6 +2164,64 @@ pub fn unload_user_panels(registry: &Desktop<'_>, plugin: &str) {
    crate::user_panel::remove(&gone);
 }
 
+/// o2cord: `phoenix.ui.addGifAction`: a row in the menu of a GIF in the GIF
+/// picker, which gets that GIF.
+fn add_gif_action<'js>(
+   ctx: &Ctx<'js>,
+   plugin: &str,
+   options: &Object<'js>,
+) -> rquickjs::Result<Function<'js>> {
+   static NEXT: AtomicU64 = AtomicU64::new(1);
+
+   let action = phoenix_runtime::WasmGifAction {
+      id:     crate::gif_menu::JS | NEXT.fetch_add(1, Ordering::Relaxed),
+      plugin: plugin.to_owned(),
+      row:    ChoiceSpec {
+         label:  options.get("label")?,
+         icon:   checked_icon(ctx, plugin, options.get("icon")?)?.map(IconSpec::Mana),
+         danger: false,
+      },
+   };
+   let on_press = options.get::<_, Function<'js>>("onPress")?;
+   if granted(ctx, plugin).is_none() || crate::gif_menu::added(&action).is_err() {
+      return noop_handle(ctx);
+   }
+   let id = action.id;
+   if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+      registry.composer_buttons.borrow_mut().push((id, action.plugin, on_press));
+   }
+   Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+         registry.composer_buttons.borrow_mut().retain(|(held, ..)| *held != id);
+      }
+      crate::gif_menu::removed(id);
+   })
+}
+
+/// Gives `gif` to the `addGifAction` row `id`.
+pub fn press_gif(engine: &Engine, id: u64, gif: &phoenix_runtime::PickedGif) {
+   engine.with(|ctx| {
+      let found = ctx.userdata::<Desktop<'_>>().and_then(|registry| {
+         let buttons = registry.composer_buttons.borrow();
+         let (_, plugin, press) = buttons.iter().find(|(held, ..)| *held == id)?;
+         Some((plugin.clone(), press.clone()))
+      });
+      let Some((plugin, press)) = found else {
+         return;
+      };
+      let outcome = Object::new(ctx.clone()).and_then(|arg| {
+         arg.set("url", &*gif.url)?;
+         arg.set("src", gif.src.as_deref())?;
+         arg.set("width", gif.width)?;
+         arg.set("height", gif.height)?;
+         press.call::<_, Value<'_>>((arg,))
+      });
+      if let Err(err) = outcome.catch(&ctx) {
+         log::error!("[{plugin}] addGifAction onPress: {err}");
+      }
+   });
+}
+
 /// Drops the composer and account buttons `plugin` added.
 pub fn unload_composer_buttons(registry: &Desktop<'_>, plugin: &str) {
    let mut gone = Vec::new();
@@ -2827,6 +2891,25 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
             &options,
             composer::buttons::Place::Composer,
          )
+      })?,
+   )?;
+   let gif_owner = plugin.to_owned();
+   ui.set(
+      "addGifButton",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         add_composer_button(
+            &ctx,
+            &gif_owner,
+            &options,
+            composer::buttons::Place::Gif,
+         )
+      })?,
+   )?;
+   let gif_owner = plugin.to_owned();
+   ui.set(
+      "addGifAction",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+         add_gif_action(&ctx, &gif_owner, &options)
       })?,
    )?;
    // o2cord: see `crate::title_buttons`.

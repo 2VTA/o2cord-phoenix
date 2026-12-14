@@ -5,8 +5,6 @@ use phoenix_runtime::PluginInfo;
 
 use super::{
    Action,
-   BtnSize,
-   BtnVariant,
    Builder,
    DesktopCompat,
    PluginFilter,
@@ -63,13 +61,17 @@ pub(super) fn render_tab(
          })
          .collect(),
    };
-   let (root, query) = super::page::toolbar(b, root, search, &dropdown, toolbar_actions(b));
+   let (root, query) = super::page::toolbar(b, root, search, &dropdown, b.h_row(6.0, false));
 
    // o2cord: the developer's own are in the debug o2 window instead.
    let plugins: Vec<&PluginInfo> =
       plugins
          .iter()
-         .filter(|plugin| plugin.header.shown() && !(plugin.header.private && crate::o2dev::is_dev()))
+         .filter(|plugin| {
+            plugin.header.shown()
+               && !(crate::o2dev::is_dev()
+                  && (plugin.header.private || phoenix_runtime::tried::is_hidden(&plugin.name)))
+         })
          .collect();
    let cards = plugins
       .iter()
@@ -81,7 +83,7 @@ pub(super) fn render_tab(
       .map(|plugin| card(b, plugin))
       .collect();
    let empty = if plugins.is_empty() {
-      "Press Open Folder, put a plugin in it, then restart Discord."
+      "o2cord's plugins are added with updates."
    } else {
       "No plugins match the current filters."
    };
@@ -90,63 +92,11 @@ pub(super) fn render_tab(
 
 /// Shows Sunbird's plugins folder in the file manager. The opener waits for
 /// its child, so it runs off Discord's UI thread.
-pub(super) fn open_folder() {
+pub fn open_folder() {
    let Some(dir) = phoenix_runtime::state().map(phoenix_runtime::State::plugins_dir) else {
       return;
    };
    std::thread::spawn(move || crate::gpui_theme::open_dir(&dir));
-}
-
-/// The install buttons, the folder button and the bulk switches beside the
-/// filter.
-fn toolbar_actions(b: &Builder) -> RawDiv {
-   let mut actions = b.h_row(6.0, false);
-   // o2cord: installing files and the bulk switches are the developer's.
-   if !crate::o2dev::shows_tools() {
-      return actions;
-   }
-   actions = b.push_button(
-      actions,
-      "sunbird-toolbar-install-url",
-      "+ URL",
-      BtnVariant::Primary,
-      BtnSize::Small,
-      Action::OpenInstallUrl,
-   );
-   actions = b.push_button(
-      actions,
-      "sunbird-toolbar-install-file",
-      "+ File",
-      BtnVariant::Secondary,
-      BtnSize::Small,
-      Action::InstallFromFile,
-   );
-   actions = b.push_button(
-      actions,
-      "sunbird-plugins-folder",
-      "Open Folder",
-      BtnVariant::Secondary,
-      BtnSize::Small,
-      Action::OpenPluginsFolder,
-   );
-
-   actions = b.push_button(
-      actions,
-      "sunbird-bulk-enable",
-      "Enable All",
-      BtnVariant::Secondary,
-      BtnSize::Small,
-      Action::SetAllPlugins(true),
-   );
-   actions = b.push_button(
-      actions,
-      "sunbird-bulk-disable",
-      "Disable All",
-      BtnVariant::Secondary,
-      BtnSize::Small,
-      Action::SetAllPlugins(false),
-   );
-   actions
 }
 
 /// HSLA red for a plugin whose patch this Discord build lacks.
@@ -170,7 +120,15 @@ fn card(b: &Builder, plugin: &PluginInfo) -> RawDiv {
    } else {
       b.compat_badge(DesktopCompat::of(&plugin.name, &plugin.header.platform))
    };
-   let text = card_text(b, plugin.header.title.as_ref().unwrap_or(&plugin.name), &desc, badge);
+   let mut text = card_text(b, plugin.header.title.as_ref().unwrap_or(&plugin.name), &desc, badge);
+   // o2cord: what it costs, for the person to decide with.
+   if let Some((more, note)) = crate::o2lean::plugin_note(&plugin.name) {
+      const MORE: u32 = 0xFFF0_B232;
+      let color = if more { crate::gpui::argb_to_hsla(MORE) } else { b.theme.muted };
+      if let Some(line) = b.text_line(&note, color, 12.0) {
+         text = b.push_div(text, line);
+      }
+   }
 
    let mut controls = b.h_row(8.0, false);
    let (svg, fallback) = if plugin.settings.is_empty() {
