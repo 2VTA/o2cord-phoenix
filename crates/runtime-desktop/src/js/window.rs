@@ -374,6 +374,8 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
          let key = names.key(&text(button, "id"));
          ModalButton {
             label:    text(button, "label"),
+            icon:     None,
+            size:     None,
             danger:   text(button, "style") == "danger",
             primary:  text(button, "style") == "primary",
             on_press: Arc::new(move || report(id, &PageEvent::Pressed(key))),
@@ -384,6 +386,7 @@ fn spec(id: u64, options: &Json, names: &mut Names) -> PageModalSpec {
    PageModalSpec {
       title: text(options, "title"),
       sections,
+      frames: Vec::new(),
    }
 }
 
@@ -418,7 +421,7 @@ fn report(id: u64, event: &PageEvent) {
          PageEvent::Typed(key, text) => {
             name(*key).map(|name| on_event.call::<_, Value<'_>>((name, text.as_str())))
          },
-         PageEvent::Dismissed => None,
+         PageEvent::Dismissed | PageEvent::Dragged { .. } => None,
       };
       if let Some(Err(err)) = told.map(|told| told.catch(&ctx).map(drop)) {
          log::error!("[{plugin}] openWindow onEvent: {err}");

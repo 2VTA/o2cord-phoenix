@@ -1,5 +1,5 @@
 //! The Themes tab: the themes folder's files with a switch each, and the
-//! buttons that import, delete and reveal them. One theme shows at a time, as
+//! buttons that import, edit, delete and reveal them. One theme shows at a time, as
 //! `themes.json` keeps one, so turning one on turns the others off. A theme
 //! with `@param` tags gets a gear, whose dialog saves what is picked in
 //! `themes.json`.
@@ -10,6 +10,7 @@ use std::{
    sync::{
       Arc,
       Mutex,
+      OnceLock,
       PoisonError,
       atomic::{
          AtomicBool,
@@ -315,7 +316,7 @@ pub(super) fn open_settings(file: String) {
          file,
          params: spec.meta.params,
       };
-      crate::modal::refill_page_fields();
+      crate::modal::refill_page_fields(&format!("sunbird-tree-{tree}-"));
       let closed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || close(tree));
       settings.shown = crate::modal::open_page_closing(dialog(&settings), Some(closed));
       let older = SETTINGS
@@ -393,7 +394,7 @@ fn change(tree: u64, event: Option<PageEvent>) {
    drop(slot);
    if reset {
       // The text boxes show what they were created with until refilled.
-      crate::modal::refill_page_fields();
+      crate::modal::refill_page_fields(&format!("sunbird-tree-{tree}-"));
    }
    crate::modal::replace_page(shown, page);
    save_soon();
@@ -405,7 +406,8 @@ fn pick(settings: &mut Settings, event: PageEvent) -> bool {
    let (key, value) = match event {
       PageEvent::Typed(key, text) => (key, Value::String(text)),
       PageEvent::Toggled(key, on) => (key, Value::Bool(on)),
-      PageEvent::Pressed(_) | PageEvent::Dismissed => return false,
+      // A theme's numbers are sliders, so no pair reports here.
+      PageEvent::Pressed(_) | PageEvent::Dragged { .. } | PageEvent::Dismissed => return false,
    };
    let Some(param) = (key / KEYS)
       .checked_sub(1)
@@ -599,18 +601,23 @@ fn dialog(settings: &Settings) -> crate::modal::PageModalSpec {
          crate::modal::ModalSection::Footer(vec![
             crate::modal::ModalButton {
                label:    "Reset".to_owned(),
+               icon:     None,
+               size:     None,
                danger:   false,
                primary:  false,
                on_press: Arc::new(move || change(tree, None)),
             },
             crate::modal::ModalButton {
                label:    "Done".to_owned(),
+               icon:     None,
+               size:     None,
                danger:   false,
                primary:  true,
                on_press: Arc::new(move || done(tree)),
             },
          ]),
       ],
+      frames:   Vec::new(),
    }
 }
 
@@ -885,6 +892,8 @@ fn paint_page(tree: u64) -> crate::modal::PageModalSpec {
          },
          crate::modal::ModalSection::Footer(vec![crate::modal::ModalButton {
             label:    "Done".to_owned(),
+            icon:     None,
+            size:     None,
             danger:   false,
             primary:  true,
             on_press: Arc::new(|| {
@@ -892,6 +901,7 @@ fn paint_page(tree: u64) -> crate::modal::PageModalSpec {
             }),
          }]),
       ],
+      frames:   Vec::new(),
    }
 }
 
@@ -907,7 +917,7 @@ fn open_paint() {
       }
       crate::o2paint::load(&crate::o2crt::art_text());
       let tree = NEXT_TREE.fetch_add(1, Ordering::Relaxed);
-      crate::modal::refill_page_fields();
+      crate::modal::refill_page_fields(&format!("sunbird-tree-{tree}-"));
       let shown = crate::modal::open_page(paint_page(tree));
       *PAINTING.lock().unwrap_or_else(PoisonError::into_inner) = (tree, shown);
    });
@@ -940,7 +950,7 @@ fn redraw(tree: u64) {
    if let Some(settings) = slot.as_ref().filter(|settings| settings.tree == tree) {
       let (shown, page) = (settings.shown, dialog(settings));
       drop(slot);
-      crate::modal::refill_page_fields();
+      crate::modal::refill_page_fields(&format!("sunbird-tree-{tree}-"));
       crate::modal::replace_page(shown, page);
    }
 }
@@ -1145,6 +1155,7 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
          "Themes",
          cards,
          "o2cord's themes are added with updates.",
+         None,
       ),
    )
 }
@@ -1205,13 +1216,15 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
    let text = card_text(b, &theme.name, &desc, None);
    let mut controls = b.h_row(8.0, false);
    if theme.settings
-      && let Some(gear) = b.icon_button(
+      && let Some(mut gear) = b.icon_button(
+         &format!("sunbird-theme-settings-{}", theme.file),
          GEAR_SVG,
          "\u{2699}",
+         "Settings",
          Action::ThemeSettings(theme.file.clone()),
       )
    {
-      controls = b.push_div(controls, gear);
+      b.push_any(&mut controls, &mut gear);
    }
    if supported {
       controls = b.push_div(

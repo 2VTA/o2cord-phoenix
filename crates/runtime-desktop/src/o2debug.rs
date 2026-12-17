@@ -993,6 +993,7 @@ fn spec() -> PageModalSpec {
          },
          ModalSection::Footer(Vec::new()),
       ],
+      frames:   Vec::new(),
    }
 }
 

@@ -55,6 +55,7 @@ use rquickjs::{
    Ctx,
    Exception,
    Function,
+   IntoJs,
    JsLifetime,
    Object,
    Runtime,
@@ -109,7 +110,10 @@ use crate::{
       UrlHost,
       url_host,
    },
-   update::outdated,
+   update::{
+      discord_outdated,
+      outdated,
+   },
 };
 
 /// How long one plugin callback or promise job runs before `QuickJS`
@@ -542,7 +546,17 @@ impl Engine {
          .and_then(|source| {
             if let Some(min) = loaded.header.min_sunbird.as_deref().filter(|min| outdated(min)) {
                return Err(Error::Js(format!(
-                  "needs Sunbird {min}, update Sunbird first"
+                  "needs o2cord {min}, update o2cord first"
+               )));
+            }
+            if let Some(min) = loaded
+               .header
+               .min_discord
+               .as_deref()
+               .filter(|min| discord_outdated(min))
+            {
+               return Err(Error::Js(format!(
+                  "needs a Discord build from {min} or later, update Discord first"
                )));
             }
             source
@@ -1016,6 +1030,21 @@ fn camel_case(name: &str) -> String {
       .collect()
 }
 
+/// `phoenix.here()`: the open channel, its server and the signed-in user, as
+/// the platform reads them from Discord's own store. Ids stay strings, since
+/// snowflakes do not fit a JS number.
+fn here_object<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+   let here = crate::platform().map_or_default(<dyn crate::Platform>::here);
+   let out = Object::new(ctx.clone())?;
+   let id = |value: Option<String>| -> rquickjs::Result<Value<'js>> {
+      value.map_or_else(|| Ok(Value::new_null(ctx.clone())), |id| id.into_js(ctx))
+   };
+   out.set("channelId", id(here.channel)?)?;
+   out.set("guildId", id(here.guild)?)?;
+   out.set("userId", id(here.me)?)?;
+   Ok(out)
+}
+
 /// The `phoenix` object one plugin receives, holding only what `permissions`
 /// grants.
 fn api<'js>(
@@ -1051,6 +1080,10 @@ fn api<'js>(
       api.set("native", native)?;
    }
    api.set("platform", PLATFORM)?;
+   api.set(
+      "here",
+      Function::new(ctx.clone(), |ctx: Ctx<'js>| here_object(&ctx))?,
+   )?;
    api.set("log", log_object(ctx, plugin)?)?;
    api.set("storage", storage(ctx, plugin)?)?;
    api.set("settings", settings_object(ctx, plugin)?)?;
@@ -1185,12 +1218,12 @@ fn api<'js>(
             return Err(rquickjs::Exception::throw_type(&ctx, "presence: an id is not a number"));
          }
          if application.is_empty() {
-            crate::presence::set(&owner, None);
+            crate::rich_presence::set(&owner, None);
             return Ok(());
          }
          let activity = serde_json::from_str(&activity)
             .map_err(|err| rquickjs::Exception::throw_type(&ctx, &format!("presence: {err}")))?;
-         crate::presence::set(&owner, Some(crate::presence::Presence {
+         crate::rich_presence::set(&owner, Some(crate::rich_presence::Presence {
             application,
             account,
             activity,
@@ -1426,6 +1459,22 @@ mod tests {
          .install("p", "throw new Error('disabled code ran');".into(), true)
          .unwrap();
       assert!(matches!(engine.plugins["p"].state, PluginState::Off));
+   }
+
+   #[test]
+   fn here_reads_ids_as_strings_or_null() {
+      let engine = Engine::new(&GatewayRegistry::default()).expect("engine initializes");
+      let here = engine.with(|ctx| {
+         let here = here_object(&ctx).expect("here runs without a platform");
+         ctx.json_stringify(here)
+            .ok()
+            .flatten()
+            .and_then(|json| json.to_string().ok())
+      });
+      assert_eq!(
+         here.as_deref(),
+         Some(r#"{"channelId":null,"guildId":null,"userId":null}"#)
+      );
    }
 
    #[test]

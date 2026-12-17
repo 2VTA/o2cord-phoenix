@@ -31,7 +31,7 @@ use sha2::{
 };
 
 /// Raise with every public release, together with the release's `update.json`.
-pub const BUILD: u64 = 8;
+pub const BUILD: u64 = 9;
 
 /// What people call `build`: build 10 is 1.0, 11 is 1.1 and 20 is 2.0.
 pub fn named(build: u64) -> String {

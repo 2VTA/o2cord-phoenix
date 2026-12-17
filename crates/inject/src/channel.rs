@@ -3,8 +3,9 @@
 //! file), so all three pick the same install and the same Sunbird home.
 //!
 //! Discord's updater unpacks each build into `<root>\phoenix-<version>` beside
-//! `<root>\Update.exe`, and Phoenix keeps that install's data in
-//! `<root>\phoenix` (it sets `LIBDISCORD_DATA_DIR` there when unset).
+//! `<root>\Update.exe`. Phoenix keeps that install's data in `<root>\phoenix`
+//! (it sets `LIBDISCORD_DATA_DIR` there when unset), and newer builds in
+//! `<root>-PhoenixData` beside it.
 
 use std::path::{
    Path,
@@ -33,21 +34,17 @@ pub fn root(build: &Path) -> Option<&Path> {
       .filter(|root| root.join("Update.exe").is_file())
 }
 
-/// Phoenix's data folder for `build`, the parent of Sunbird's home.
-///
-/// o2cord: newer builds keep it beside the install, in `<root>-PhoenixData`
-/// (seen on 2.0.101493); older ones in `<root>\phoenix`. A data folder given
-/// in `LIBDISCORD_DATA_DIR` wins, as it does for Discord itself.
+/// Phoenix's data folder for `build`, the parent of Sunbird's home. Newer
+/// builds move `<root>\phoenix` into `<root>-PhoenixData` on each start, and
+/// set it aside as `<root>-PhoenixData.unmerged-<n>` when a `sunbird` folder
+/// is already there.
 pub fn data_dir(build: &Path) -> Option<PathBuf> {
    if let Some(dir) = std::env::var_os("LIBDISCORD_DATA_DIR").filter(|dir| !dir.is_empty()) {
       return Some(PathBuf::from(dir));
    }
    let root = root(build)?;
-   let old = root.join("phoenix");
-   if old.is_dir() {
-      return Some(old);
-   }
    let mut name = root.file_name()?.to_os_string();
    name.push("-PhoenixData");
-   Some(root.with_file_name(name))
+   let moved = root.with_file_name(name);
+   Some(if moved.is_dir() { moved } else { root.join("phoenix") })
 }

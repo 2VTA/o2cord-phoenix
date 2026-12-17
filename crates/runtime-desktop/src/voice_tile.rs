@@ -59,9 +59,10 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          // SAFETY: the two functions the locator found, whose arguments the
          // detours forward unchanged.
          for (slot, at, detour) in [
-            (&PAINT[0], found.paint, painted::<0> as *const () as usize),
+            (&PAINT[0], Some(found.paint), painted::<0> as *const () as usize),
             (&PAINT[1], found.paint_other, painted::<1> as *const () as usize),
          ] {
+            let Some(at) = at else { continue };
             // SAFETY: as above.
             let paint = unsafe { image.hook_entry(at, detour) }.map_err(|err| err.to_string())?;
             // SAFETY: the trampoline keeps the signature.
@@ -76,7 +77,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       });
    match hooked {
       Ok(found) => log::info!(
-         "voice tile: hooked the colour @ {:#x} and the paintings @ {:#x} and {:#x}",
+         "voice tile: hooked the colour @ {:#x} and the paintings @ {:#x} and {:x?}",
          found.color,
          found.paint,
          found.paint_other

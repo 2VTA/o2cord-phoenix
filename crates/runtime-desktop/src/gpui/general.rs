@@ -275,8 +275,8 @@ fn channel_row(b: &Builder) -> RawDiv {
    let desc = match (&gate, chosen, active) {
       (Gate::Checking, ..) => "Checking which Discord build Prerelease needs...".to_owned(),
       (_, Channel::Stable, Channel::Stable) => {
-         "Get Sunbird builds from the prerelease branch before they reach a release. They can \
-          break: if one won't start, run Sunbird's installer or launcher with --channel stable."
+         "Get o2cord builds from the prerelease branch before they reach a release. They can \
+          break: if one won't start, run o2cord's installer or launcher with --channel stable."
             .to_owned()
       },
       (_, Channel::Prerelease, Channel::Prerelease) => {
@@ -409,12 +409,14 @@ pub(super) fn confirm_developer_mode() {
             title: Some("No support while enabled".to_owned()),
             text:  "Developer Mode unlocks unsupported tools such as installing unverified or \
                     older Discord builds from manifests. Builds installed this way can break \
-                    Sunbird patches or crash Discord.\n\nYou will not receive support while \
+                    o2cord patches or crash Discord.\n\nYou will not receive support while \
                     Developer Mode is enabled."
                .to_owned(),
          },
          ModalSection::Footer(vec![ModalButton {
             label:    "Enable Developer Mode".to_owned(),
+            icon:     None,
+            size:     None,
             danger:   true,
             primary:  false,
             on_press: Arc::new(move || {
@@ -428,6 +430,7 @@ pub(super) fn confirm_developer_mode() {
             }),
          }]),
       ],
+      frames:   Vec::new(),
    });
    let _ = page_id.set(id);
 }
@@ -482,7 +485,7 @@ fn discord_manifest_row(b: &Builder) -> RawDiv {
             b.action_row(
                "sunbird-discord-manifest-loading",
                "Discord Manifest Builds",
-               "Fetching live Discord manifests (canary, development, ptb, stable) and Sunbird's \
+               "Fetching live Discord manifests (canary, development, ptb, stable) and o2cord's \
                 pinned build...",
                "Loading...",
                BtnVariant::Secondary,

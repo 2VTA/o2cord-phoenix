@@ -50,7 +50,7 @@ const INSTALL_DISCORD: &str = "curl -fsSL https://assets.sunbird.tools/plugins/i
 /// Discord's warning yellow.
 const WARNING: u32 = 0xFFF0_B232;
 /// How long a start's banner waits for the overlay hook.
-const BANNER_WAIT: Duration = Duration::from_secs(60);
+pub const BANNER_WAIT: Duration = Duration::from_secs(60);
 
 /// How this Discord gets the build a channel needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +105,7 @@ pub fn decide(
       (Channel::Stable, Err(_)) => return Verdict::Switch,
       (Channel::Prerelease, Err(err)) => {
          return Verdict::Refuse(format!(
-            "Couldn't check which Discord build {label} needs ({err}). Sunbird stays on Stable; \
+            "Couldn't check which Discord build {label} needs ({err}). o2cord stays on Stable; \
              try again when you're online."
          ));
       },
@@ -135,7 +135,7 @@ pub fn decide(
    }
    let Some(installed_parts) = installed_parts else {
       return Verdict::Refuse(format!(
-         "Sunbird can't read which Discord build is installed, so it can't check it against \
+         "o2cord can't read which Discord build is installed, so it can't check it against \
           Discord {}, which {label} needs.",
          pin.version
       ));
@@ -161,7 +161,7 @@ fn update_first(updater: Updater, version: &str) -> String {
    match updater {
       Updater::Unmanaged => {
          format!(
-            "Prerelease needs Discord {version}, and Sunbird can only update a Discord that \
+            "Prerelease needs Discord {version}, and o2cord can only update a Discord that \
              install-discord.sh installed. Update this one to {version} first, or install it \
              with `{INSTALL_DISCORD}`."
          )
@@ -368,7 +368,7 @@ fn untested_stable(pin: &str) -> String {
    let installed = crate::discord_version::installed().unwrap_or_else(|| "?".to_owned());
    format!(
       "Stable is tested with Discord {pin}, older than the installed {installed}, so some \
-       features may be off until Stable catches up. Sunbird never downgrades Discord."
+       features may be off until Stable catches up. o2cord never downgrades Discord."
    )
 }
 
@@ -380,7 +380,7 @@ pub fn offer_text(pin: &Pin) -> (String, String) {
    (
       format!("Prerelease needs Discord {} ({:.0} MB)", pin.version, pin.mb()),
       format!(
-         "Discord {installed} is installed. Sunbird stays on Stable until Discord {} is \
+         "Discord {installed} is installed. o2cord stays on Stable until Discord {} is \
           downloaded and checked, and the next restart installs both.",
          pin.version
       ),

@@ -145,18 +145,18 @@ impl Pins {
       };
       match installed {
          Some(installed) if self.is_tested(installed) => {
-            format!("Discord {installed} is installed, a build Sunbird {SUNBIRD} is tested with.")
+            format!("Discord {installed} is installed, a build o2cord {SUNBIRD} is tested with.")
          },
          Some(installed) => {
             let kept = phoenix_runtime::update::kept_loader().map_or_else(String::new, |kept| {
                format!(" o2cord runs its {} loader on it.", kept.release)
             });
             format!(
-               "Discord {installed} is installed. Sunbird {SUNBIRD} is tested with {list}, so \
+               "Discord {installed} is installed. o2cord {SUNBIRD} is tested with {list}, so \
                 some features may be off.{kept}"
             )
          },
-         None => format!("Sunbird {SUNBIRD} is tested with Discord {list}."),
+         None => format!("o2cord {SUNBIRD} is tested with Discord {list}."),
       }
    }
 }

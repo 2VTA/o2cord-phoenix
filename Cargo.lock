@@ -923,9 +923,9 @@ dependencies = [
 
 [[package]]
 name = "image-webp"
-version = "0.2.4"
+version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
 dependencies = [
  "byteorder-lite",
  "quick-error",
@@ -1141,9 +1141,9 @@ checksum = "54945ebe59d50ffb617d2381f24f2456dd71aa900b0f5a5068d0d67c05b1ed44"
 
 [[package]]
 name = "moxcms"
-version = "0.8.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
+checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
 dependencies = [
  "num-traits",
  "pxfm",
@@ -1188,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "o2cord-launcher"
-version = "0.8.1"
+version = "0.8.5"
 
 [[package]]
 name = "object"
@@ -1219,7 +1219,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "patcher"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "base64",
  "crc32fast",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "patcher-web"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "js-sys",
  "patcher",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-hook"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
  "iced-x86",
@@ -1269,15 +1269,18 @@ dependencies = [
 
 [[package]]
 name = "phoenix-inject"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
+ "brotli-decompressor",
  "crc32fast",
  "misstep",
+ "sha2 0.11.3",
+ "tar",
 ]
 
 [[package]]
 name = "phoenix-loader"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "android_logger",
  "base64",
@@ -1294,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-runtime"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "base64",
  "crc32fast",
@@ -1307,16 +1310,17 @@ dependencies = [
  "regress",
  "rquickjs",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "wasmparser 0.263.0",
+ "wasmparser 0.264.0",
  "wasmtime",
 ]
 
 [[package]]
 name = "phoenix-runtime-desktop"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "brotli-decompressor",
  "crc32fast",
@@ -1338,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-runtime-mobile"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "base64",
  "flub",
@@ -1361,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-sigs"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
  "iced-x86",
@@ -1373,7 +1377,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-themes"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
  "serde",
@@ -1382,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-ui-desktop"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
  "log",
@@ -1390,7 +1394,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-ui-mobile"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
  "phoenix-wire",
@@ -1400,7 +1404,7 @@ dependencies = [
 
 [[package]]
 name = "phoenix-wire"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "flub",
 ]
@@ -1439,7 +1443,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plugin-harness"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "base64",
  "flub",
@@ -1454,18 +1458,17 @@ dependencies = [
  "serde_ignored",
  "serde_json",
  "sha1_smol",
- "syn 3.0.10",
 ]
 
 [[package]]
 name = "plugin-pack"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "misstep",
  "serde",
  "serde_json",
- "wasmparser 0.263.0",
- "wit-component 0.263.0",
+ "wasmparser 0.264.0",
+ "wit-component 0.264.0",
  "wit-parser 0.263.0",
 ]
 
@@ -1492,6 +1495,35 @@ dependencies = [
  "embedded-io 0.4.0",
  "embedded-io 0.6.1",
  "serde",
+]
+
+[[package]]
+name = "pound"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e4e8d595902bbb5b30a7acd0c045b9b4fea61dae328e1357fbb983a1413128d"
+dependencies = [
+ "pound-derive",
+]
+
+[[package]]
+name = "pound-derive"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "56a6c25019e7e4af215115fb3901c3633297d6f97449791a8538663552b3bad9"
+dependencies = [
+ "pound-derive-impl",
+]
+
+[[package]]
+name = "pound-derive-impl"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b01491891205884b864971b4f14bfcc93d411441cc94630e97a3eaa22748407"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "venial",
 ]
 
 [[package]]
@@ -1557,9 +1589,9 @@ dependencies = [
 
 [[package]]
 name = "pxfm"
-version = "0.1.30"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "quick-error"
@@ -1892,12 +1924,15 @@ dependencies = [
 
 [[package]]
 name = "sigscan"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "misstep",
  "phoenix-hook",
  "phoenix-sigs",
  "phoenix-themes",
+ "pound",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1945,7 +1980,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "stand-in"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "phoenix-sigs",
  "serde",
@@ -1954,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "stand-in-demo"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "libc",
  "misstep",
@@ -1962,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "sunbird-sdk"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "sunbird-sdk-macros",
  "talc",
@@ -1971,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "sunbird-sdk-macros"
-version = "0.8.1"
+version = "0.8.5"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2013,9 +2048,9 @@ dependencies = [
 
 [[package]]
 name = "talc"
-version = "5.1.1"
+version = "5.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53f8ad14fa1c1b8635114abf9721076fe1e869572a5f26a52690f407292c80dc"
+checksum = "9bdc62107e1a4c0a67e090afe41d515f95e3a4d0c6b14c9fdab8732613001497"
 dependencies = [
  "allocator-api2 0.4.0",
  "lock_api",
@@ -2127,6 +2162,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
+name = "venial"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9a42528baceab6c7784446df2a10f4185078c39bf73dc614f154353f1a6b1229"
+dependencies = [
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2178,16 +2223,6 @@ dependencies = [
 
 [[package]]
 name = "wasm-encoder"
-version = "0.262.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4495a6f85dd94c411c749303efcbc5defade0b0cbdbc0541495241ab917a9b5a"
-dependencies = [
- "leb128fmt",
- "wasmparser 0.262.0",
-]
-
-[[package]]
-name = "wasm-encoder"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b883a26aea02eaabe2d2c3fba7eb039ef5cdcb5d5201ae5551e73d5e251a81f"
@@ -2197,15 +2232,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-metadata"
-version = "0.262.0"
+name = "wasm-encoder"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c86ff6668190d9fb70372b306b4f9fe8930f0e2f57ce72e4922bf2f117900949"
+checksum = "574848c680febb315739f766586b322da8ef271572c495ff5504c780d5de40ad"
 dependencies = [
- "anyhow",
- "indexmap",
- "wasm-encoder 0.262.0",
- "wasmparser 0.262.0",
+ "leb128fmt",
+ "wasmparser 0.264.0",
 ]
 
 [[package]]
@@ -2221,15 +2254,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasmparser"
-version = "0.262.0"
+name = "wasm-metadata"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "974d643b125b272607e2fff8012ea14a8328acd7621e4bafa7afb32500052b1b"
+checksum = "7835b37c16a0fb026135e368a75fd555c75329e38650fc2fb8f39bd34e2941f3"
 dependencies = [
- "bitflags",
- "hashbrown 0.17.2",
+ "anyhow",
  "indexmap",
- "semver",
+ "wasm-encoder 0.264.0",
+ "wasmparser 0.264.0",
 ]
 
 [[package]]
@@ -2243,6 +2276,18 @@ dependencies = [
  "indexmap",
  "semver",
  "serde",
+]
+
+[[package]]
+name = "wasmparser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fef67d509e777f18cd3854c71b8ed194dec928860e306f620077d9b7c9b32224"
+dependencies = [
+ "bitflags",
+ "hashbrown 0.17.2",
+ "indexmap",
+ "semver",
 ]
 
 [[package]]
@@ -2613,9 +2658,9 @@ dependencies = [
 
 [[package]]
 name = "wit-bindgen"
-version = "0.63.0"
+version = "0.64.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b85a987ab61d365382d25c7d47e26edd48941b3bf6e3fbf76eff918bc71dab06"
+checksum = "6e39ee55f27363e394170791f507cfad3e6168c0ac7bd14a243c08f410855b46"
 dependencies = [
  "bitflags",
  "wit-bindgen-rust-macro",
@@ -2623,36 +2668,36 @@ dependencies = [
 
 [[package]]
 name = "wit-bindgen-core"
-version = "0.63.0"
+version = "0.64.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "775e122e390603abfacd548027016cd0113a6e2bf2f8ce6bdd3658b013456ea8"
+checksum = "f47b523ab185873fcbfdad6782663bbf88288a54629c54b98e469d47e8b5e72a"
 dependencies = [
  "anyhow",
  "heck",
- "wit-parser 0.262.0",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]
 name = "wit-bindgen-rust"
-version = "0.63.0"
+version = "0.64.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "84e26e13b9d972026778d2ffb7985736de116026fdc8d9464f966e12df2eb240"
+checksum = "060be78dcf606c34c6bdd867382a5684d9b5a1b1d458ec4e2f6681b7fafd0eb9"
 dependencies = [
  "anyhow",
  "heck",
  "indexmap",
  "prettyplease 0.3.0",
  "syn 3.0.10",
- "wasm-metadata 0.262.0",
+ "wasm-metadata 0.264.0",
  "wit-bindgen-core",
- "wit-component 0.262.0",
+ "wit-component 0.264.0",
 ]
 
 [[package]]
 name = "wit-bindgen-rust-macro"
-version = "0.63.0"
+version = "0.64.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a008a0d6b4840677326beb4edbeb210a2f1b7d0183fb7cc33f466b90fd7fb6"
+checksum = "cc90abd5838a3af8dadb5555ab4cf5cc779668f7933663f8a0426e60825e839e"
 dependencies = [
  "anyhow",
  "macro-string",
@@ -2662,25 +2707,6 @@ dependencies = [
  "syn 3.0.10",
  "wit-bindgen-core",
  "wit-bindgen-rust",
-]
-
-[[package]]
-name = "wit-component"
-version = "0.262.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "078def49fdb49cab405c3006e05793b3fdaf7069126ba6b9c97d01ec8c98fe4c"
-dependencies = [
- "anyhow",
- "bitflags",
- "indexmap",
- "log",
- "serde",
- "serde_derive",
- "serde_json",
- "wasm-encoder 0.262.0",
- "wasm-metadata 0.262.0",
- "wasmparser 0.262.0",
- "wit-parser 0.262.0",
 ]
 
 [[package]]
@@ -2703,22 +2729,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "wit-parser"
-version = "0.262.0"
+name = "wit-component"
+version = "0.264.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "00f0dc051466ffe46787721fca3d088536f158ae400be044f1b1c386ba9397ad"
+checksum = "098639bb161401c9ad8b97ba20203cbb016a4b11af5fdaa10c30c6801baf16e7"
 dependencies = [
  "anyhow",
- "hashbrown 0.17.2",
- "id-arena",
+ "bitflags",
  "indexmap",
  "log",
- "semver",
  "serde",
  "serde_derive",
  "serde_json",
- "unicode-ident",
- "wasmparser 0.262.0",
+ "wasm-encoder 0.264.0",
+ "wasm-metadata 0.264.0",
+ "wasmparser 0.264.0",
+ "wit-parser 0.264.0",
 ]
 
 [[package]]
@@ -2738,6 +2764,25 @@ dependencies = [
  "serde_json",
  "unicode-ident",
  "wasmparser 0.263.0",
+]
+
+[[package]]
+name = "wit-parser"
+version = "0.264.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c62a5e118a3aa2d08948efed16b3ee18dfe5290bffdd8a6239f004e655c9e334"
+dependencies = [
+ "anyhow",
+ "hashbrown 0.17.2",
+ "id-arena",
+ "indexmap",
+ "log",
+ "semver",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "unicode-ident",
+ "wasmparser 0.264.0",
 ]
 
 [[package]]
@@ -2762,9 +2807,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.6.1"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "953a376f4930ed5af88e1e65948385f76866b45e7f75b21ac275327d0eeb9b46"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
@@ -2792,15 +2837,15 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zune-core"
-version = "0.5.3"
+version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
 
 [[package]]
 name = "zune-jpeg"
-version = "0.5.15"
+version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
 dependencies = [
  "zune-core",
 ]

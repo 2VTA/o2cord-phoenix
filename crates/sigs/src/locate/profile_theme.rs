@@ -10,6 +10,7 @@
 use crate::{
    Found,
    index::{
+      Func,
       Index,
       Isa,
       Op,
@@ -44,18 +45,22 @@ pub fn banner_color(ix: &Index<'_>) -> Found<usize> {
       return Err("arm64 not supported yet".to_owned());
    }
    // The names lie together, and the code loads exactly where they start.
-   let names = ix.text(b"widthbannerSrcbackgroundColorcutout");
-   let [at] = names[..] else {
-      return Err(format!("the banner's names are in {} places", names.len()));
+   let only_closures = |func: &Func<'_>| {
+      let callers = func.callers();
+      callers.iter().count() >= 2 && callers.iter().all(|caller| caller.size() <= CLOSURE)
    };
    // Of those, the render is the one only render closures call.
-   let render = ix
-      .loaders(at..at + 1)
-      .filter(|func| {
-         let callers = func.callers();
-         callers.iter().count() >= 2 && callers.iter().all(|caller| caller.size() <= CLOSURE)
-      })
-      .one("BaseUserProfileBanner::render")?;
+   let render = match ix.text(b"widthbannerSrcbackgroundColorcutout")[..] {
+      [at] => ix
+         .loaders(at..at + 1)
+         .filter(only_closures)
+         .one("BaseUserProfileBanner::render")?,
+      // 2.0.101652 names them apart. The render names its source file.
+      _ => ix
+         .source("features_ui/profile_banner.rs")
+         .filter(only_closures)
+         .one("BaseUserProfileBanner::render")?,
+   };
    Ok(render.start)
 }
 

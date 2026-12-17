@@ -22,14 +22,30 @@ pub struct VoiceTile {
    /// `paint(out, &color, div, &corners) -> out`, both boxes `Div`s.
    pub paint: usize,
    /// The same for the other kind of box, which the call view's tiles are.
-   pub paint_other: usize,
+   /// None where one painting serves both, as far as 2.0.101652 shows.
+   pub paint_other: Option<usize>,
 }
 
 pub fn voice_tile(ix: &Index<'_>) -> Found<VoiceTile> {
    if ix.isa == Isa::Aarch64 {
       return Err("arm64 not supported yet".to_owned());
    }
-   let color = ix.source("voice/tile_color.rs").one("tile colour")?;
+   // 2.0.101652 moved the file into its own crate and put the picking behind a
+   // function that reads a global from the app first. That one keeps the old
+   // arguments, and is what everything else calls.
+   let color = match ix.source("voice/tile_color.rs").one("tile colour") {
+      Ok(color) => color,
+      Err(_) => {
+         let inner = ix.source("voice-view/src/tile_color.rs").one("tile colour")?;
+         let callers = inner.callers();
+         let outer = callers.iter().collect::<Vec<_>>();
+         let [outer] = outer[..] else {
+            return Err(format!("the tile colour has {} wrappers", outer.len()));
+         };
+         ix.function(outer.start)
+            .ok_or_else(|| "the tile colour's wrapper has no start".to_owned())?
+      },
+   };
    // Whether two small functions, `wrapper` one of them, are all that call it.
    let painting = |callee: usize, wrapper: usize| {
       let helper = ix.function(callee)?;
@@ -73,11 +89,38 @@ pub fn voice_tile(ix: &Index<'_>) -> Found<VoiceTile> {
          }
       }
    }
+   // 2.0.101652 has the big views call it themselves, and it is a few bytes
+   // longer than the first: the same first step, one view and one small function.
+   if others.is_empty()
+      && let Some(first) = ix.function(paint).and_then(|helper| helper.calls().first().copied())
+   {
+      let near = size.map_or(0, |size| size);
+      for view in callers.iter().filter(|func| func.size() > SMALL) {
+         for callee in view.calls() {
+            let Some(helper) = ix.function(callee) else {
+               continue;
+            };
+            let users = helper.callers();
+            let users = users.iter().collect::<Vec<_>>();
+            if callee != paint
+               && helper.size().abs_diff(near) <= 0x20
+               && helper.calls().contains(&first)
+               && users.len() == 2
+               && users.iter().any(|user| user.size() <= SMALL)
+            {
+               others.push(callee);
+            }
+         }
+      }
+   }
    others.sort_unstable();
    others.dedup();
    Ok(VoiceTile {
       color: color.start,
       paint,
-      paint_other: crate::only(others, "other tile painting")?,
+      paint_other: match others[..] {
+         [] => None,
+         _ => Some(crate::only(others, "other tile painting")?),
+      },
    })
 }

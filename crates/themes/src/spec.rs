@@ -14,6 +14,7 @@ use crate::{
       parse_css,
       resolve_all_vars,
    },
+   elements::Elements,
    manifest::ThemeManifest,
    params::{
       ParamKind,
@@ -36,6 +37,9 @@ pub struct ThemeSpec {
    /// What was picked for its `@param`s, which [`ThemeSpec::resolve`] gives
    /// its CSS as `--param-<name>`.
    pub picked:       Picked,
+   /// Its stylesheet, empty for a manifest, then each merged onto it, which
+   /// its element rules are read from.
+   pub source:       Vec<String>,
 }
 
 /// Fully resolved token table and controls for a concrete [`ThemeMode`].
@@ -106,16 +110,23 @@ impl ThemeSpec {
    #[must_use]
    pub fn parse_css(css: &str) -> Self {
       let parsed = parse_css(css);
-      let radius_scale = extract_radius_scale(&parsed.root);
       Self {
-         meta: parsed.meta,
-         root: parsed.root,
-         dark: parsed.dark,
-         light: parsed.light,
-         radius_scale,
-         has_shader: crate::css::has_background_shader(css),
-         picked: Picked::new(),
+         radius_scale: extract_radius_scale(&parsed.root),
+         meta:         parsed.meta,
+         root:         parsed.root,
+         dark:         parsed.dark,
+         light:        parsed.light,
+         has_shader:   crate::css::has_background_shader(css),
+         picked:       Picked::new(),
+         source:       vec![css.to_owned()],
       }
+   }
+
+   /// Its element rules, the rules for Discord's elements that tokens cannot
+   /// say, read from each of its stylesheets in turn as one sheet.
+   #[must_use]
+   pub fn elements(&self) -> Elements {
+      Elements::parse(&self.source, self)
    }
 
    /// This theme with `picked` for its `@param`s.
@@ -125,19 +136,19 @@ impl ThemeSpec {
       self
    }
 
-   /// Whether its colors read a `@param`, so they change with what is
-   /// picked for it.
+   /// Whether its colors or element rules read a `@param`, so they change
+   /// with what is picked for it.
    #[must_use]
    pub fn reads_params(&self) -> bool {
       !self.meta.params.is_empty()
-         && [&self.root, &self.dark, &self.light]
-            .into_iter()
-            .flat_map(BTreeMap::values)
-            .any(|value| value.contains("--param-"))
-         || self.meta.params.iter().any(|param| {
+         && (self.meta.params.iter().any(|param| {
             matches!(param.kind, ParamKind::Select { .. })
                && self.root.keys().any(|key| key.starts_with(&format!("--{}-", param.name)))
-         })
+         }) || self.source.iter().any(|css| css.contains("--param-"))
+            || [&self.root, &self.dark, &self.light]
+               .into_iter()
+               .flat_map(BTreeMap::values)
+               .any(|value| value.contains("--param-")))
    }
 
    /// Parses a `.theme.json` manifest.
@@ -187,6 +198,7 @@ impl ThemeSpec {
          out.radius_scale = overlay.radius_scale;
       }
       out.has_shader |= overlay.has_shader;
+      out.source.extend(overlay.source.iter().cloned());
       out
    }
 
@@ -195,6 +207,34 @@ impl ThemeSpec {
    #[must_use]
    pub fn resolve(&self, base_mode: ThemeMode) -> ResolvedPalette {
       let mode = self.meta.mode.unwrap_or(base_mode);
+      let mut resolved_vars = resolve_all_vars(&self.vars(mode));
+      // o2cord: `@param discordbg` on keeps Discord's own backgrounds, and the
+      // theme colours only what is written and drawn on them.
+      if resolved_vars.get("--param-discordbg").is_some_and(|on| on == "1") {
+         resolved_vars.retain(|name, _| !name.starts_with("--bg-") && name != "--channeltextarea-background");
+      }
+      let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
+      let mut tokens = build_token_map(&resolved_vars, mode);
+      // o2cord: a `@param brightness` is a percent of the theme's colors.
+      if let Some(bright) = resolved_vars
+         .get("--param-brightness")
+         .and_then(|value| value.parse::<f32>().ok())
+      {
+         let scale = |channel: u8| (f32::from(channel) * bright / 100.0).clamp(0.0, 255.0) as u8;
+         for color in tokens.values_mut() {
+            (color.r, color.g, color.b) = (scale(color.r), scale(color.g), scale(color.b));
+         }
+      }
+      ResolvedPalette {
+         mode,
+         tokens,
+         radius_scale,
+      }
+   }
+
+   /// Its variables in `mode`, `:root`'s, that mode's and its `@param`s', as
+   /// written.
+   pub(crate) fn vars(&self, mode: ThemeMode) -> BTreeMap<String, String> {
       let mut raw = self.root.clone();
       let scoped = match mode {
          ThemeMode::Dark => &self.dark,
@@ -220,36 +260,15 @@ impl ThemeSpec {
             .collect();
          raw.extend(chosen);
       }
-
-      let mut resolved_vars = resolve_all_vars(&raw);
-      // o2cord: `@param discordbg` on keeps Discord's own backgrounds, and the
-      // theme colours only what is written and drawn on them.
-      if resolved_vars.get("--param-discordbg").is_some_and(|on| on == "1") {
-         resolved_vars.retain(|name, _| !name.starts_with("--bg-") && name != "--channeltextarea-background");
-      }
-      let radius_scale = extract_radius_scale(&resolved_vars).or(self.radius_scale);
-      let mut tokens = build_token_map(&resolved_vars, mode);
-      // o2cord: a `@param brightness` is a percent of the theme's colors.
-      if let Some(bright) = resolved_vars
-         .get("--param-brightness")
-         .and_then(|value| value.parse::<f32>().ok())
-      {
-         let scale = |channel: u8| (f32::from(channel) * bright / 100.0).clamp(0.0, 255.0) as u8;
-         for color in tokens.values_mut() {
-            (color.r, color.g, color.b) = (scale(color.r), scale(color.g), scale(color.b));
-         }
-      }
-      ResolvedPalette {
-         mode,
-         tokens,
-         radius_scale,
-      }
+      raw
    }
 
    /// Whether this theme produces any active override in dark or light mode.
    #[must_use]
    pub fn is_active(&self) -> bool {
-      self.resolve(ThemeMode::Dark).is_active() || self.resolve(ThemeMode::Light).is_active()
+      self.resolve(ThemeMode::Dark).is_active()
+         || self.resolve(ThemeMode::Light).is_active()
+         || !self.elements().is_empty()
    }
 }
 

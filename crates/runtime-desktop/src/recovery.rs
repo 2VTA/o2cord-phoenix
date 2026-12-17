@@ -65,16 +65,16 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
-             development build{from}, which Sunbird does not update. Build a newer one, or start \
-             Discord through the installed Sunbird launcher."
+            "o2cord {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
+             development build{from}, which o2cord does not update. Build a newer one, or start \
+             Discord through the installed o2cord launcher."
          ),
       );
       return;
    }
    let asked = format!(
-      "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
-       updated before Sunbird did. Check for a Sunbird update and install it now?"
+      "o2cord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
+       updated before o2cord did. Check for a o2cord update and install it now?"
    );
    if !confirm(TITLE, &asked) {
       log::info!("recovery: update declined");
@@ -97,8 +97,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} is already the latest release. Discord likely updated before a \
-             Sunbird build for it shipped.\n\nUntil one does, start Sunbird in access-gate-only \
+            "o2cord {VERSION} is already the latest release. Discord likely updated before a \
+             o2cord build for it shipped.\n\nUntil one does, start o2cord in access-gate-only \
              mode (--gate-only) to use Discord without plugins, or wait for an update."
          ),
       );
@@ -127,8 +127,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird updated to {version}, but Discord could not be restarted ({err}). Quit \
-             Discord and open Sunbird again."
+            "o2cord updated to {version}, but Discord could not be restarted ({err}). Quit \
+             Discord and open o2cord again."
          ),
       );
    }

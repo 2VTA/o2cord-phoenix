@@ -128,9 +128,9 @@ pub fn fetch(distro: Distro) {
 /// Offers `distro` unless it or a newer build was offered before. Blocks
 /// until it is answered.
 pub fn offer(distro: &Distro) {
-   let title = format!("Discord update for Sunbird {SUNBIRD}");
+   let title = format!("Discord update for o2cord {SUNBIRD}");
    let body = format!(
-      "Discord {} is ready to download ({:.0} MB). Sunbird is tested with this build, and the \
+      "Discord {} is ready to download ({:.0} MB). o2cord is tested with this build, and the \
        next restart installs it.",
       distro.version,
       mb(distro.size)
@@ -167,7 +167,7 @@ pub fn changed(state: &State) {
          thread::spawn(move || {
             let body =
                if phoenix_runtime::update::found().is_some_and(|found| found.loader.is_some()) {
-                  "Restart Discord to install it with the Sunbird update. Later installs both the \
+                  "Restart Discord to install it with the o2cord update. Later installs both the \
                    next time Discord starts."
                } else {
                   "Restart Discord to install it. Later installs it the next time Discord starts."

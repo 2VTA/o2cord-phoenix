@@ -28,6 +28,8 @@ mod socket;
 #[cfg(target_os = "android")] mod store;
 mod themes;
 
+#[cfg(target_os = "ios")] pub use foundation::force_engine;
+
 pub(crate) use phoenix_runtime::highlight;
 
 use std::{
@@ -66,6 +68,7 @@ use phoenix_runtime::{
    WasmAction,
    WasmDecorator,
    WasmTab,
+   capabilities::MobileTweak,
    discord::{
       Authorization,
       DiscordError,
@@ -268,18 +271,8 @@ impl Platform for Mobile {
       patches::here()
    }
 
-   /// Phoenix's settings rows stand in for a radio group and a checkbox, and
-   /// it has nothing like the others.
    fn page_control(&self, control: PageControl) -> Result<(), UiRefusal> {
-      match control {
-         PageControl::Radio | PageControl::Checkbox => Ok(()),
-         PageControl::Segmented
-         | PageControl::Progress
-         | PageControl::Slider
-         | PageControl::Badge => {
-            Err(UiRefusal::NotOnThisPlatform)
-         },
-      }
+      control.on_mobile()
    }
 
    fn insert_composer(&self, text: &str) -> Result<(), UiRefusal> {
@@ -298,33 +291,14 @@ impl Platform for Mobile {
    }
 
    fn take(&self, plugin: &str, tweak: Tweak) -> Result<Holding, UiRefusal> {
-      match tweak {
-         Tweak::NoHaptics => Ok(Holding::Tweak(bridge::disable_haptics(plugin.to_owned()))),
-         Tweak::OpenUnloadedUsers => Ok(Holding::Tweak(patches::mentions::take())),
-         #[cfg(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64"))]
-         Tweak::FavoriteMedia => favorite_media::take().map(Holding::Tweak),
-         #[cfg(not(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64")))]
-         Tweak::FavoriteMedia => Err(UiRefusal::NotOnThisPlatform),
-         Tweak::HideFriendRequestCount
-         | Tweak::HideMessageRequestCount
-         | Tweak::KeepDmCalls
-         | Tweak::NoAfkMove
-         | Tweak::SaveAvatars
-         | Tweak::CollapseChannels
-         | Tweak::ExpandProfileRoles
-         | Tweak::StayAfterForward
-         | Tweak::NoF1
-         | Tweak::SuperReactions
-         | Tweak::NativeTitlebar
-         | Tweak::QuickReactions(_)
-         | Tweak::SoundVolume(_)
-         | Tweak::SpotifyKeepPlayingInVoice
-         | Tweak::SpotifyKeepActivityWhenIdle
-         | Tweak::UnlockStreamQuality
-         | Tweak::WheelLineHeight
-         | Tweak::NoAnimationMessageFade
-         | Tweak::CtrlEnterSend
-         | Tweak::GifPaste => Err(UiRefusal::NotOnThisPlatform),
+      match MobileTweak::try_from(tweak)? {
+         MobileTweak::StreamCodecs(options) => phoenix_runtime::codecs::take(options),
+         MobileTweak::NoHaptics => Ok(Holding::Tweak(bridge::disable_haptics(plugin.to_owned()))),
+         MobileTweak::OpenUnloadedUsers => Ok(Holding::Tweak(patches::mentions::take())),
+         #[cfg(target_arch = "aarch64")]
+         MobileTweak::FavoriteMedia => favorite_media::take().map(Holding::Tweak),
+         #[cfg(not(target_arch = "aarch64"))]
+         MobileTweak::FavoriteMedia => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 
@@ -338,6 +312,7 @@ impl Platform for Mobile {
          Holding::Tweak(id) if favorite_media::release(id) => {},
          Holding::Tweak(id) if patches::mentions::release(id) => {},
          Holding::Tweak(id) => bridge::enable_haptics(id),
+         Holding::StreamCodecs(id) => phoenix_runtime::codecs::release(id),
          Holding::Hidden(id) => patches::hidden::unhide(id),
       }
    }
