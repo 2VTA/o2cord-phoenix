@@ -86,6 +86,20 @@ pub(super) fn o2_updates_card(b: &Builder) -> RawDiv {
       b.action_row("o2cord-updates", "o2cord Updates", &title, button, variant, BtnSize::Medium, action),
    );
    card = b.push_div(card, b.divider());
+   // Always here, so a change that needs a restart never leaves you looking for one.
+   card = b.push_div(
+      card,
+      b.action_row(
+         "o2cord-restart",
+         "Restart Discord",
+         "Closes Discord and opens it again with o2cord. Your plugin choices are kept.",
+         "Restart Discord",
+         BtnVariant::Secondary,
+         BtnSize::Medium,
+         Action::O2Restart,
+      ),
+   );
+   card = b.push_div(card, b.divider());
    card = b.push_div(
       card,
       b.text_block(
